@@ -1,9 +1,9 @@
 import React, { useContext, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { ConfigContext } from '../App';
-import { useData, Tabs, Stat, Badge, money, fmtDate, fmtDT, Empty, todayISO, Icon } from '../ui';
+import { useData, Tabs, Stat, Badge, money, fmtDate, fmtDT, Empty, todayISO, Icon, localDay } from '../ui';
 
-const minus = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const minus = n => localDay(Date.now() - n * 864e5);
 function csv(name, rows) {
   if (!rows.length) return;
   const keys = Object.keys(rows[0]);
@@ -227,7 +227,7 @@ function Daily() {
   return <div className="stack">
     <div className="row noprint">
       <input type="date" aria-label="Day" value={day} max={todayISO()} onChange={e => setDay(e.target.value)} style={{ width: 170 }} />
-      {d && <><a className="btn primary right" href={wa} target="_blank" rel="noreferrer" onClick={() => { try { localStorage.setItem('mc_summary_sent', new Date().toISOString().slice(0, 10)); } catch {} }}><Icon name="upload" size={15} />Send on WhatsApp</a>
+      {d && <><a className="btn primary right" href={wa} target="_blank" rel="noreferrer" onClick={() => { try { localStorage.setItem('mc_summary_sent', localDay()); } catch {} }}><Icon name="upload" size={15} />Send on WhatsApp</a>
         <button onClick={() => { navigator.clipboard?.writeText(d.text); }}>Copy text</button></>}
     </div>
     {!d ? <div className="card">Loading…</div> : <>

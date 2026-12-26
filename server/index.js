@@ -1,4 +1,6 @@
 // Pentarch MediCore - local server (offline-first, multi-branch)
+// Facility time: Kenyan calendar days for 'today', shifts and MOH months, even on a server set to UTC
+process.env.TZ = process.env.MEDICORE_TZ || 'Africa/Nairobi';
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
@@ -26,7 +28,7 @@ app.use('/api/public', (req, res, next) => {
 });
 const PORT = process.env.PORT || 4000;
 const CLOUD = process.env.MEDICORE_CLOUD === '1'; // Pentarch's online server: many facilities, no public first-run setup
-const today = () => new Date().toISOString().slice(0, 10);
+const today = D.today;
 const cfg = () => getConfig() || {};
 const pad = (n, w = 6) => String(n).padStart(w, '0');
 const userOf = req => req.user?.name || 'system';
@@ -221,6 +223,8 @@ app.post('/api/org/branches', adminOnly, wrap(req => {
   if (!org) fail('Organisation not found');
   if (!b.name?.trim()) fail('Branch name is required');
   if (!D.TYPES[b.type]) fail('Choose the type of facility');
+  // names identify branches in backups and reports, so each must be unique within the organisation
+  if (R.get('SELECT id FROM branches WHERE org_id=? AND lower(trim(name))=lower(trim(?))', orgId, b.name)) fail(`There is already a branch called "${b.name.trim()}". Give this one its own name, e.g. with the town.`);
   const id = createBranch(orgId, { name: b.name.trim(), type: b.type, phone: b.phone || org.phone, email: org.email, location: b.location || org.location, options: b.options }, !!b.sample);
   return { id, ...profile(req.user) };
 }));
@@ -1412,7 +1416,7 @@ app.post('/api/public/order', wrap(req => {
   if (hasRx && !b.prescription_note) fail('Prescription-only items need the prescription details so our pharmacist can review them');
   const id = run('INSERT INTO web_orders(name,phone,items,total,delivery,prescription_note,status,created_at) VALUES(?,?,?,?,?,?,?,?)',
     b.name, b.phone, JSON.stringify(items), total, b.delivery || 'pickup', b.prescription_note, hasRx ? 'awaiting_review' : 'new', now()).lastInsertRowid;
-  return { ok: true, order_no: 'WEB-' + id, total, message: hasRx ? 'Order received. A pharmacist will review your prescription and call you before dispensing.' : 'Order received. You will get an M-Pesa prompt once the pharmacy confirms.' };
+  return { ok: true, order_no: 'WEB-' + id, total, message: hasRx ? 'A pharmacist will review your prescription and call you before dispensing.' : 'You will get an M-Pesa prompt once the pharmacy confirms.' };
 }));
 Object.assign(H, { publicLimit, D, R, all, get, run, tx, now, today, wrap, fail, userOf, audit, deduct, fmtQty, stockOf, billTotals, addLine, pad, adminOnly, itemsWithStock, cfg, PHONE });
 require('./commerce')(app, H);

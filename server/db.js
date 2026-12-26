@@ -243,6 +243,19 @@ function migrate(d) {
     const cols = d.prepare(`PRAGMA table_info(${t})`).all().map(r => r.name);
     if (!cols.includes(c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
   }
+  // v2: times written by older releases were UTC ("...Z"); rewrite them in facility time so day and month
+  // reports compare like with like. Runs once per branch database.
+  if (d.prepare('PRAGMA user_version').get().user_version < 2) {
+    d.exec('BEGIN');
+    try {
+      for (const { name: t } of d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all())
+        for (const { name: c } of d.prepare(`PRAGMA table_info("${t}")`).all().filter(x => /_at$/.test(x.name))) {
+          const up = d.prepare(`UPDATE "${t}" SET "${c}"=? WHERE rowid=?`);
+          for (const r of d.prepare(`SELECT rowid id, "${c}" v FROM "${t}" WHERE "${c}" LIKE '%Z'`).all()) { const x = new Date(r.v); if (!isNaN(x)) up.run(iso(x), r.id); }
+        }
+      d.exec('PRAGMA user_version = 2'); d.exec('COMMIT');
+    } catch (e) { d.exec('ROLLBACK'); console.error('Time migration skipped:', e.message); }
+  }
 }
 
 const open = {};
@@ -284,7 +297,7 @@ const TYPES = {
   },
   clinic: {
     label: 'Clinic', sample: 'TopCare-style clinic',
-    defaults: { type: 'clinic', lab: 'inhouse', imaging: 'outsourced', procedures: true, consultation: true, maternity: true, admissions: true, beds: 30, theatre: false, billing_mode: 'auto', auto_checkout: false, color: '#7c3aed', tagline: 'Caring for mothers, babies and families', partners: ['Lancet Kenya', 'Plaza Imaging Centre', 'Kenyatta National Hospital'] },
+    defaults: { type: 'clinic', lab: 'inhouse', imaging: 'outsourced', procedures: true, consultation: true, maternity: true, admissions: true, beds: 30, theatre: false, billing_mode: 'auto', auto_checkout: false, color: '#0e7490', tagline: 'Caring for mothers, babies and families', partners: ['Lancet Kenya', 'Plaza Imaging Centre', 'Kenyatta National Hospital'] },
   },
   hospital: {
     label: 'Hospital', sample: 'General hospital',

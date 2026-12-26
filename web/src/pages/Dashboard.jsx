@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { ConfigContext } from '../App';
-import { useData, money, Stat, StatusBadge, TriageBadge, FlagBadge, fmtDate, fmtTime, fmtDT, Empty, Badge, Icon, Modal, age } from '../ui';
+import { useData, money, Stat, StatusBadge, TriageBadge, FlagBadge, fmtDate, fmtTime, fmtDT, Empty, Badge, Icon, Modal, age, localDay } from '../ui';
 
 export default function Dashboard() {
   const c = useContext(ConfigContext);
@@ -23,7 +23,7 @@ export default function Dashboard() {
       {!d.sample && isAdmin && (!c.last_backup || Date.now() - new Date(c.last_backup) > 7 * 864e5) && <div className="alert warn row"><Icon name="alert" size={16} /><span>{c.last_backup ? `Last backup was ${Math.floor((Date.now() - new Date(c.last_backup)) / 864e5)} days ago.` : 'No backup has been made yet.'} Keep a copy of your records off this computer.</span><a className="btn sm right" href="#/settings">Back up now</a></div>}
       {d.sample && isAdmin && <div className="tip"><Icon name="info" size={16} /><div>This branch is running on <b>sample data</b> for demos and training. When the facility goes live, remove it in <a href="#/settings">Settings → Data</a>. The medicine catalogue and prices stay.</div></div>}
 
-      {isAdmin && new Date().getHours() >= 18 && (() => { try { return localStorage.getItem('mc_summary_sent') !== new Date().toISOString().slice(0, 10); } catch { return false; } })() &&
+      {isAdmin && new Date().getHours() >= 18 && (() => { try { return localStorage.getItem('mc_summary_sent') !== localDay(); } catch { return false; } })() &&
         <div className="tip"><Icon name="info" size={16} /><div>End of the day: check today's figures and send the summary to the owner. <a href="#/reports">Open the daily summary →</a></div></div>}
       {(isAdmin || c.user?.role === 'pharmacist') && <TodoPanel />}
       <div className="grid g-auto">
@@ -91,7 +91,7 @@ export default function Dashboard() {
             {d.lowStock.length === 0 && d.expiring.length === 0 && <Empty icon="box">All stock healthy.</Empty>}
             <div className="stack small">
               {d.lowStock.map(i => <div key={i.id} className="row" style={{ flexWrap: 'nowrap' }}><span style={{ minWidth: 0 }}>{i.name}</span><span className="right"><Badge tone={i.stock === 0 ? 'bad' : 'warn'}>{i.stock === 0 ? 'Out of stock' : i.stock_text}</Badge></span></div>)}
-              {d.expiring.map(b => <div key={b.id} className="row" style={{ flexWrap: 'nowrap' }}><span style={{ minWidth: 0 }}>{b.name} <span className="faint">({b.batch_no})</span></span><span className="right"><Badge tone={b.expiry < new Date().toISOString().slice(0, 10) ? 'bad' : 'warn'}>{b.expiry < new Date().toISOString().slice(0, 10) ? 'Expired' : 'Exp. ' + fmtDate(b.expiry)}</Badge></span></div>)}
+              {d.expiring.map(b => <div key={b.id} className="row" style={{ flexWrap: 'nowrap' }}><span style={{ minWidth: 0 }}>{b.name} <span className="faint">({b.batch_no})</span></span><span className="right"><Badge tone={b.expiry < localDay() ? 'bad' : 'warn'}>{b.expiry < localDay() ? 'Expired' : 'Exp. ' + fmtDate(b.expiry)}</Badge></span></div>)}
             </div>
             {d.lowStockCount > d.lowStock.length && <p className="faint small mt">+{d.lowStockCount - d.lowStock.length} more below reorder level</p>}
           </div>

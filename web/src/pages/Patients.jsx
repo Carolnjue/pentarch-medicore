@@ -1,7 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, act, age, fmtDate, Empty, Badge, PageHead, Tip, Icon } from '../ui';
+import { useData, Modal, Field, act, age, fmtDate, Empty, Badge, PageHead, Tip, Icon, localDay } from '../ui';
 
 const COUNTIES = ['Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Embu', 'Garissa', 'Homa Bay', 'Isiolo', 'Kajiado', 'Kakamega', 'Kericho', 'Kiambu', 'Kilifi', 'Kirinyaga',
   'Kisii', 'Kisumu', 'Kitui', 'Kwale', 'Laikipia', 'Lamu', 'Machakos', 'Makueni', 'Mandera', 'Marsabit', 'Meru', 'Migori', 'Mombasa', 'Murang\'a', 'Nairobi', 'Nakuru', 'Nandi',
@@ -13,7 +13,7 @@ export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
   const [complaint, setComplaint] = useState('');
   const [ageY, setAgeY] = useState('');
   const set = (k, v) => setP(x => ({ ...x, [k]: v }));
-  const fromAge = v => { setAgeY(v); if (v !== '' && Number(v) >= 0) set('dob', new Date(Date.now() - Number(v) * 365.25 * 864e5).toISOString().slice(0, 10)); };
+  const fromAge = v => { setAgeY(v); if (v !== '' && Number(v) >= 0) set('dob', localDay(Date.now() - Number(v) * 365.25 * 864e5)); };
   const save = async () => {
     const saved = initial?.id ? await act(() => api.put('/patients/' + initial.id, p), 'Patient updated') : await act(() => api.post('/patients', p), `Registered ${p.first_name} ${p.last_name}`);
     let v = null;
@@ -27,7 +27,7 @@ export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
         <Field label="First name *"><input value={p.first_name || ''} onChange={e => set('first_name', e.target.value)} autoFocus /></Field>
         <Field label="Last name *"><input value={p.last_name || ''} onChange={e => set('last_name', e.target.value)} /></Field>
         <Field label="Sex *"><select value={p.sex} onChange={e => set('sex', e.target.value)}><option value="F">Female</option><option value="M">Male</option></select></Field>
-        <Field label="Date of birth *"><input type="date" value={p.dob || ''} max={new Date().toISOString().slice(0, 10)} onChange={e => { set('dob', e.target.value); setAgeY(''); }} /></Field>
+        <Field label="Date of birth *"><input type="date" value={p.dob || ''} max={localDay()} onChange={e => { set('dob', e.target.value); setAgeY(''); }} /></Field>
         <Field label="…or age in years" hint="Estimates date of birth"><input type="number" min="0" max="120" value={ageY} onChange={e => fromAge(e.target.value)} placeholder="e.g. 34" /></Field>
         <Field label="Phone"><input value={p.phone || ''} onChange={e => set('phone', e.target.value)} placeholder="07XX XXX XXX" /></Field>
         <Field label="National ID / birth cert. no."><input value={p.national_id || ''} onChange={e => set('national_id', e.target.value)} /></Field>

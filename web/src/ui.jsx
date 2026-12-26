@@ -14,7 +14,9 @@ export function age(dob, at = new Date()) {
   return Math.floor(y) + ' y';
 }
 export const ageYears = dob => dob ? (Date.now() - new Date(dob)) / (365.25 * 864e5) : 30;
-export const todayISO = () => new Date().toISOString().slice(0, 10);
+// calendar day on this device (East Africa Time), never UTC: just after midnight UTC is still yesterday
+export const localDay = (d = new Date()) => { d = new Date(d); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export const todayISO = () => localDay();
 const plural = (w, n) => n === 1 ? w : /(x|s|ch|sh)$/.test(w) ? w + 'es' : w + 's';
 // stock in base units shown as packs + loose units, e.g. "12 boxes + 40 tabs"
 export function fmtQty(it, q) {
@@ -89,7 +91,6 @@ export function Stat({ label, value, hint, tone, icon, onClick, href }) {
   const go = onClick || (href ? () => (window.location.hash = href) : null);
   return <div className={'card stat' + (go ? ' stat-click' : '')} onClick={go || undefined} role={go ? 'button' : undefined} tabIndex={go ? 0 : undefined}
     onKeyDown={go ? e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go()) : undefined}>
-    {icon && <span className="stat-ic"><Icon name={icon} size={18} /></span>}
     <span className="label">{label}</span><span className="value" style={tone ? { color: `var(--${tone})` } : null}>{value}</span>{hint && <span className="hint">{hint}</span>}
     {go && <span className="stat-more">View details <Icon name="chev" size={12} /></span>}
   </div>;
@@ -97,7 +98,6 @@ export function Stat({ label, value, hint, tone, icon, onClick, href }) {
 // Page header with icon and optional one-line guidance
 export function PageHead({ icon, title, sub, children }) {
   return <div className="pagehead">
-    {icon && <span className="page-ic"><Icon name={icon} size={22} /></span>}
     <div><h1>{title}</h1>{sub && <p className="sub">{sub}</p>}</div>
     {children && <div className="actions">{children}</div>}
   </div>;

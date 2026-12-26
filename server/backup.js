@@ -31,7 +31,7 @@ module.exports = function backup(app, H) {
   const AUTO = path.join(D.DATA_DIR, 'backups');
   function autoBackup() {
     try {
-      const day = new Date().toISOString().slice(0, 10), dir = path.join(AUTO, day);
+      const day = D.today(), dir = path.join(AUTO, day);
       if (fs.existsSync(path.join(dir, 'registry.db'))) return;
       fs.mkdirSync(dir, { recursive: true });
       R.exec(`VACUUM INTO '${path.join(dir, 'registry.db').replace(/'/g, "''")}'`);

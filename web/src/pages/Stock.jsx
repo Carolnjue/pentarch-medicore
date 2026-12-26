@@ -1,7 +1,7 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, Badge, act, toast, money, fmtDT, fmtDate, Empty, Icon, Tip, todayISO, StatusBadge, escObj } from '../ui';
+import { useData, Modal, Field, Badge, act, toast, money, fmtDT, fmtDate, Empty, Icon, Tip, todayISO, StatusBadge, escObj, localDay } from '../ui';
 import ProductArt from '../shared/ProductArt';
 import { Barcode, barcodeSvg, printLabelSheet, parseGS1 } from '../shared/barcode';
 
@@ -354,7 +354,7 @@ export function SupplierAccounts() {
     <div className="card" style={{ padding: 0 }}><div className="tablewrap"><table className="table"><thead><tr><th>Supplier</th><th>Terms</th><th className="num">Owed</th><th className="num">Overdue</th><th>Next due</th><th /></tr></thead>
       <tbody>{(d?.rows || []).map(r => <tr key={r.name}><td><b>{r.name}</b>{r.phone ? <span className="faint small"> · {r.phone}</span> : null}</td><td>{r.terms_days || 30} days</td>
         <td className="num">{r.owed > 0 ? <b>{money(r.owed)}</b> : '-'}</td><td className="num" style={{ color: r.overdue ? 'var(--bad)' : null }}>{r.overdue ? money(r.overdue) : '-'}</td>
-        <td>{r.next_due ? <Badge tone={r.next_due < t ? 'bad' : r.next_due <= new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10) ? 'warn' : ''}>{fmtDate(r.next_due)}</Badge> : '-'}</td>
+        <td>{r.next_due ? <Badge tone={r.next_due < t ? 'bad' : r.next_due <= localDay(Date.now() + 7 * 864e5) ? 'warn' : ''}>{fmtDate(r.next_due)}</Badge> : '-'}</td>
         <td className="nowrap"><button className="sm" onClick={() => setStmt(r.name)}>Statement</button>{admin && r.owed > 0 && <button className="sm primary" onClick={() => setPay({ supplier: r.name, amount: String(Math.round(r.overdue || r.owed)), method: 'bank', reference: '' })}>Pay</button>}{admin && r.id && <button className="sm" onClick={() => setEdit({ ...r })}>Edit</button>}</td></tr>)}</tbody></table>
       {d && !d.rows.length && <Empty icon="truck">No suppliers yet. They appear when you receive stock.</Empty>}</div></div>
     {stmt && <SupplierStatement name={stmt} onClose={() => setStmt(null)} />}

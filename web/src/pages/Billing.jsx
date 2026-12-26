@@ -3,7 +3,7 @@ import { api } from '../api';
 import { ConfigContext } from '../App';
 import { useData, Modal, Field, Tabs, StatusBadge, Badge, act, toast, money, fmtDT, fmtTime, Empty, Icon, takeTab } from '../ui';
 import { askSupervisor } from '../shared/askPin';
-import { Returns, Shifts, Expenses, Customers, Claims } from './Cash';
+import { Returns, Shifts, Expenses, Customers, Claims, ShiftBar } from './Cash';
 
 // ---------- M-Pesa STK push (simulated in demo) ----------
 export function MpesaPush({ amount, phone: initPhone, onPaid }) {
@@ -44,7 +44,7 @@ export function PayPanel({ balance, phone, onPay }) {
     {method === 'mpesa' && <MpesaPush amount={Number(amount)} phone={phone} onPaid={code => pay('mpesa', code)} />}
     {method === 'mpesa' && <span className="faint small">Or, for Till/Paybill payments already made, type the M-Pesa code: <input value={ref} onChange={e => setRef(e.target.value.toUpperCase())} placeholder="e.g. SJK3H2L9QX" style={{ maxWidth: 160, display: 'inline-block' }} /> <button className="sm" disabled={!ref} onClick={() => pay()}>Record</button></span>}
     {['card', 'insurance'].includes(method) && <Field label="Reference / authorisation no."><input value={ref} onChange={e => setRef(e.target.value)} /></Field>}
-    {method === 'sha' && <div className="alert info small">Demo: SHA eligibility shows as active and the claim is recorded locally. Live SHA claims connect after DHA certification.</div>}
+    {method === 'sha' && <div className="alert info small">Demo: SHA eligibility is simulated and the claim is recorded in MediCore only. Submit it on the SHA portal; direct SHA connection is not yet available.</div>}
     {method !== 'mpesa' && <div><button className="primary" disabled={!(amount > 0) || busy} onClick={() => pay(method, method === 'sha' ? 'SHA-CLAIM-DEMO-' + Date.now().toString().slice(-6) : ref)}>Record {money(amount)} {method === 'sha' ? 'as SHA claim' : ''}</button></div>}
   </div>;
 }
@@ -144,7 +144,7 @@ export function Checkout({ id, onClose, onChanged }) {
         </div>
         {b.payments.map(p => <div key={p.id} className="row small"><Badge tone="good">{p.method.toUpperCase()}</Badge><span>{p.reference}</span><span className="right">{money(p.amount)}</span></div>)}
         {!closed && b.balance > 0 && <PayPanel balance={b.balance} phone={b.phone} onPay={pay} />}
-        {b.payer === 'sha' && <div className="alert info small">SHA member {b.sha_number || '(no number on file)'} · demo eligibility check: <b>active</b>. Pre-authorisation and claim submission connect live after DHA certification.</div>}
+        {b.payer === 'sha' && <div className="alert info small">SHA member {b.sha_number || '(no number on file)'} · demo eligibility check: <b>active</b>. Pre-authorisation and claims are done on the SHA portal for now.</div>}
         <p className="faint small">{c.auto_checkout ? 'Automatic checkout is on: the visit closes once paid in full.' : 'Manual checkout: press “Complete checkout” after payment.'}</p>
       </div>
     </div>
@@ -173,6 +173,7 @@ export default function Billing({ openId }) {
         <div className="actions"><a href="#/settings" className="small">Change billing mode →</a></div>
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[['open', 'Open bills'], ['paid', 'Paid (7 days)'], ['credit', 'Credit / debtors'], ['claims', 'SHA & insurance claims'], ['returns', 'Returns'], ['shifts', 'Shifts & cash-up'], ['expenses', 'Expenses'], ['customers', 'Customers']]} />
+      {['cashier', 'admin', 'reception'].includes(c.user?.role) && ['open', 'shifts'].includes(tab) && <ShiftBar refreshKey={open} />}
       {tab === 'claims' && <Claims />}{tab === 'returns' && <Returns />}{tab === 'shifts' && <Shifts />}{tab === 'expenses' && <Expenses />}{tab === 'customers' && <Customers />}
       {['open', 'paid', 'credit'].includes(tab) && <div className="tablewrap"><table className="table">
         <thead><tr><th>Opened</th><th>Patient / customer</th><th>Visit</th><th>Payer</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Balance</th><th /></tr></thead>
@@ -180,7 +181,7 @@ export default function Billing({ openId }) {
           <td className="small">{fmtDT(b.created_at)}</td><td><b>{b.name}</b> <span className="faint small">{b.mrn || b.receipt_no}</span></td>
           <td>{b.visit_status ? <StatusBadge s={b.visit_status} /> : <Badge>Counter sale</Badge>} {b.unbilled > 0 && <Badge tone="warn">{b.unbilled} unbilled</Badge>}</td>
           <td className="small" style={{ textTransform: 'uppercase' }}>{b.payer}</td>
-          <td className="num">{money(b.total)}</td><td className="num">{money(b.paid)}</td><td className="num"><b>{money(b.balance)}</b></td>
+          <td className="num" data-label="Total">{money(b.total)}</td><td className="num" data-label="Paid">{money(b.paid)}</td><td className="num" data-label="Balance"><b>{money(b.balance)}</b></td>
           <td><button className="sm primary">{tab === 'open' ? 'Checkout' : 'View'}</button></td></tr>)}</tbody>
       </table>{list && !list.length && <Empty>No bills here.</Empty>}</div>}
       {open && <Checkout id={open} onClose={() => { setOpen(null); reload(); if (openId) window.location.hash = '#/billing'; }} onChanged={reload} />}

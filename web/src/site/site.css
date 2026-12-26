@@ -42,7 +42,10 @@ nav.links a:hover { color: var(--brand); }
 .float.f0 { left: 8%; top: 4%; } .float.f1 { right: 4%; top: 18%; animation-delay: -2s; } .float.f2 { left: 22%; bottom: 0; animation-delay: -4s; } .float.f3 { right: 22%; bottom: -6%; animation-delay: -1s; transform: scale(.85); }
 @keyframes bob { 50% { translate: 0 -12px; } }
 
-.trust { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: -34px; position: relative; z-index: 2; }
+.trust { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 28px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.trust .tr { background: none !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; padding: 16px 18px !important; }
+.trust .tr + .tr { border-left: 1px solid var(--line) !important; }
+.trust .tri { background: none !important; width: auto !important; height: auto !important; color: var(--brand); }
 .tr { background: white; border-radius: 16px; padding: 16px; display: flex; gap: 12px; align-items: flex-start; box-shadow: 0 10px 30px rgba(15,23,42,.08); border: 1px solid var(--line); }
 .tri { width: 42px; height: 42px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; flex: none; }
 .tr b { display: block; font-size: 14.5px; } .tr span { font-size: 13px; color: var(--ink-2); }
@@ -53,10 +56,9 @@ section.alt { background: #f6f8fb; }
 h2 { font-size: 32px; margin: 0 0 6px; letter-spacing: -.02em; }
 .lead { color: var(--ink-2); margin: 0; font-size: 16px; line-height: 1.5; }
 .cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 30px; }
-.cat { background: white; border: 1.5px solid var(--line); border-radius: 16px; padding: 14px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; font: inherit; font-weight: 650; font-size: 13.5px; text-align: center; transition: border-color .12s, transform .1s, box-shadow .12s; }
+.cat { background: white; border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; cursor: pointer; font: inherit; font-weight: 650; font-size: 13.5px; text-align: left; transition: border-color .12s, background .12s; }
 .cat:hover { border-color: var(--brand); transform: translateY(-2px); box-shadow: 0 10px 22px rgba(15,23,42,.07); }
 .cat.on { border-color: var(--brand); background: var(--brand-soft); }
-.cat .ce { font-size: 28px; line-height: 1.2; }
 .cat small { color: var(--ink-2); font-weight: 400; font-size: 12px; }
 .shopbar { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
 .shopbar h3 { margin: 0; font-size: 20px; } .shopbar h3 small { color: var(--ink-2); font-weight: 400; font-size: 14px; margin-left: 6px; }
@@ -123,10 +125,11 @@ footer a { color: #cbd5e1; }
 .fgrid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 24px; }
 .fine { margin-top: 28px; font-size: 12.5px; border-top: 1px solid #1e293b; padding-top: 18px; }
 @media (max-width: 900px) {
-  .hero-grid, .book-grid { grid-template-columns: 1fr; } .trust { grid-template-columns: 1fr 1fr; } .fgrid { grid-template-columns: 1fr 1fr; }
+  .hero-grid, .book-grid { grid-template-columns: minmax(0, 1fr); } .trust { grid-template-columns: 1fr 1fr; } .fgrid { grid-template-columns: 1fr 1fr; }
   .hide-sm { display: none !important; } nav.links { display: none; } .qv { flex-direction: column; align-items: center; }
 }
-@media (max-width: 560px) { .form { grid-template-columns: 1fr; } .form .full { grid-column: auto; } .trust { grid-template-columns: 1fr; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .prod { padding: 10px; border-radius: 14px; } }
+@media (max-width: 900px) { .trust .tr + .tr { border-left: none !important; } .trust .tr { border-bottom: 1px solid var(--line) !important; } }
+@media (max-width: 560px) { .form { grid-template-columns: minmax(0, 1fr); } .form input, .form select, .form textarea { min-width: 0; max-width: 100%; } .form .full { grid-column: auto; } .trust { grid-template-columns: 1fr; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .prod { padding: 10px; border-radius: 14px; } }
 
 .grid > *, .cards > *, .depts > *, .cats > * { min-width: 0; }
 .prod b, .prod h3, .prod .name { overflow-wrap: anywhere; }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import ProductArt from '../shared/ProductArt';
 
+const localDay = (d = new Date()) => { d = new Date(d); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const money = n => 'KES ' + Number(n || 0).toLocaleString('en-KE');
 const B = new URLSearchParams(window.location.search).get('b');
 async function call(url, body) {
@@ -29,8 +30,6 @@ const P = {
   x: 'M18 6 6 18M6 6l12 12',
 };
 const I = ({ n, s = 20 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>;
-const CAT_ICON = { 'Pain & fever': '🌡️', 'Cold, cough & flu': '🤧', 'Malaria': '🦟', 'Stomach & digestion': '🫃', 'Allergy': '🌼', 'Vitamins & supplements': '💊', 'Chronic care': '❤️',
-  'Skin care': '🧴', 'Eye & ear': '👁️', 'Mum & baby': '🍼', 'Sexual & reproductive health': '🛡️', 'First aid': '🩹', 'Medical devices': '🩺', 'Personal care': '🧼', 'Prescription medicines': '℞' };
 const DEPT = { Haematology: '#dc2626', Parasitology: '#16a34a', 'Clinical chemistry': '#2563eb', Hormones: '#9333ea', Serology: '#ea580c', Urinalysis: '#ca8a04', Microbiology: '#0d9488', 'Histology & cytology': '#db2777' };
 const SVC_ICON = { consultation: 'steth', procedure: 'heart', bed: 'bed', other: 'shield' };
 
@@ -89,7 +88,7 @@ export default function Site() {
 
     {f.shop && <section id="shop"><div className="wrap">
       <div className="sechead"><div><h2>Shop by category</h2><p className="lead">Prescription medicines need a valid prescription, which our pharmacist checks before dispensing.</p></div></div>
-      <div className="cats">{cats.map(c => <button key={c} className={'cat' + (cat === c ? ' on' : '')} onClick={() => goShop(cat === c ? 'All' : c)}><span className="ce">{CAT_ICON[c] || '💊'}</span><span>{c}</span><small>{d.products.filter(p => p.shop_cat === c).length} items</small></button>)}</div>
+      <div className="cats">{cats.map(c => <button key={c} className={'cat' + (cat === c ? ' on' : '')} onClick={() => goShop(cat === c ? 'All' : c)}><span>{c}</span><small>{d.products.filter(p => p.shop_cat === c).length} items</small></button>)}</div>
       <div className="shopbar">
         <h3>{cat === 'All' ? 'All products' : cat} <small>{products.length} items</small></h3>
         <div className="hsearch"><I n="search" s={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search" /></div>
@@ -159,7 +158,7 @@ export default function Site() {
 }
 
 function Booking({ d }) {
-  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  const tomorrow = localDay(Date.now() + 864e5);
   const [f, setF] = useState({ date: tomorrow, time: '09:00', service: d.services[0]?.name || 'Consultation' });
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -173,7 +172,7 @@ function Booking({ d }) {
     <label>Full name<input required onChange={e => setF({ ...f, name: e.target.value })} /></label>
     <label>Phone<input required placeholder="07XX XXX XXX" onChange={e => setF({ ...f, phone: e.target.value })} /></label>
     <label className="full">Service<select value={f.service} onChange={e => setF({ ...f, service: e.target.value })}>{options.map(o => <option key={o}>{o}</option>)}</select></label>
-    <label>Date<input type="date" value={f.date} min={new Date().toISOString().slice(0, 10)} onChange={e => setF({ ...f, date: e.target.value })} /></label>
+    <label>Date<input type="date" value={f.date} min={localDay()} onChange={e => setF({ ...f, date: e.target.value })} /></label>
     <label>Time<input type="time" value={f.time} min="07:00" max="21:00" onChange={e => setF({ ...f, time: e.target.value })} /></label>
     <label className="full">Anything we should know? (optional)<textarea onChange={e => setF({ ...f, notes: e.target.value })} /></label>
     <div className="full"><button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Request booking'}</button>{msg?.err && <div className="err">{msg.err}</div>}</div>

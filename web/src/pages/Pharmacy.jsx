@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, Tabs, StatusBadge, Badge, act, money, fmtDate, fmtDT, fmtQty, Empty, todayISO, PageHead, Tip, Icon, Stat, takeTab, downloadCSV, escObj } from '../ui';
+import { useData, Modal, Field, Tabs, StatusBadge, Badge, act, money, fmtDate, fmtDT, fmtQty, Empty, todayISO, PageHead, Tip, Icon, Stat, takeTab, downloadCSV, escObj, localDay } from '../ui';
 import { PayPanel, Receipt } from './Billing';
 import ProductArt from '../shared/ProductArt';
 import { ShiftBar, CustomerPicker, RefundDialog } from './Cash';
@@ -214,7 +214,7 @@ function Inventory() {
   const [valueOpen, setValueOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const cats = useCategories(items);
-  const soon = new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10);
+  const soon = localDay(Date.now() + 90 * 864e5);
   const list = (items || []).filter(i => (cat === 'All' || i.shop_cat === cat) && (i.name + ' ' + (i.grp || '') + ' ' + (i.code || '')).toLowerCase().includes(q.toLowerCase()))
     .filter(i => filter === 'low' ? i.stock <= i.reorder_level : filter === 'expiry' ? (i.next_expiry && i.next_expiry <= soon) || i.expired_qty > 0 : filter === 'out' ? i.stock <= 0 : true);
   const all = items || [];
@@ -324,7 +324,7 @@ function ItemDetail({ id, onClose, onReceive }) {
 
 function ReceiveStock({ items, initial, onClose, onDone }) {
   const [suppliers] = useData('/suppliers');
-  const [f, setF] = useState({ supplier: 'Dawa Ltd', expiry: new Date(Date.now() + 540 * 864e5).toISOString().slice(0, 10), packs: '', loose: '', ...initial });
+  const [f, setF] = useState({ supplier: 'Dawa Ltd', expiry: localDay(Date.now() + 540 * 864e5), packs: '', loose: '', ...initial });
   const [q, setQ] = useState('');
   const it = items.find(i => i.id === f.item_id);
   const total = it ? (Number(f.packs) || 0) * it.pack_size + (Number(f.loose) || 0) : 0;
@@ -347,7 +347,7 @@ function ReceiveStock({ items, initial, onClose, onDone }) {
       <Field label="Supplier invoice no."><input value={f.invoice || ''} onChange={e => setF({ ...f, invoice: e.target.value })} /></Field>
     </div>}
     {it && total > 0 && <div className="alert info mt">Adds <b>{fmtQty(it, total)}</b> ({total} {pl(it.unit, total)}). New stock: <b>{fmtQty(it, it.stock + total)}</b>.</div>}
-    <p className="faint small mt">Live build: supplier invoices are checked against KRA eTIMS.</p>
+    <p className="faint small mt">Supplier invoices are not yet checked against KRA eTIMS. Keep the paper invoice.</p>
   </Modal>;
 }
 
