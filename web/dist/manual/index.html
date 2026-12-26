@@ -342,6 +342,12 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
     <li>Click <span class="ui">Save triage</span>. The patient moves to “Waiting clinician”.</li>
   </ol>
   <figure class="shot wide"><div class="frame"><img src="img/visit_triage_filled.jpg" alt="Triage filled in" loading="lazy"></div><figcaption>BMI, MUAC and fever flags appear as you type. Impossible values (for example a temperature of 60) are refused.</figcaption></figure>
+  <h3>The morning rush at reception</h3>
+  <ul>
+    <li><b>Returning patient:</b> <b>Add to queue</b>, type part of the name, phone or MRN, press <b>Enter</b> to pick the first match, type the reason, press <b>Enter</b> again. If the patient is already in today's queue, MediCore says so and does not open a second visit.</li>
+    <li><b>New patient:</b> <b>Register new patient</b>. Choose Female or Male (there is no default, so it is never left wrong by accident). As you type the name or phone, MediCore shows anyone already registered with those details: press <b>Use and add to queue</b> instead of making a duplicate. Press <b>Enter</b> in "Reason for visit" to register and queue in one go.</li>
+    <li>Reception stays on the queue board after each patient, with a message giving the queue number, ready for the next person. Nurses and clinicians go straight into the visit.</li>
+  </ul>
 </section>
 
 <!-- 8 -->
@@ -523,6 +529,12 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <h3>Profit and loss</h3>
   <p><span class="ui">Reports → Profit &amp; loss</span> uses the real cost of each batch sold, so the margin stays true when supplier prices change. It also lists the least profitable items and stock that has not sold in 90 days.</p>
   <figure class="shot wide"><div class="frame"><img src="img/rep_profit.jpg" alt="Profit and loss report" loading="lazy"></div></figure>
+  <h3>Stock take, faster</h3>
+  <ul>
+    <li>Counts save themselves a moment after you type. There is no Save button to forget, and a closed tab or power cut loses nothing.</li>
+    <li>Press <b>Enter</b> to move to the next box down the sheet. Press <b>Matches</b> when the shelf holds exactly what the system shows.</li>
+    <li><b>Post count</b> first shows a summary: lines counted, short and over, the value difference at cost, and how many lines were not counted (those stay as they are). Only then does stock change.</li>
+  </ul>
 </section>
 
 <!-- 13 new -->
@@ -580,6 +592,12 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <div class="note warn"><b class="t">The dashboard reminds you</b><p>If no backup has been made for 7 days, administrators see a reminder on the dashboard until they make one.</p></div>
   <h3>Backup password</h3>
   <p>Backups are encrypted. Type a backup password of at least 8 characters twice before <b>Download backup now</b>. Write the password down and keep it apart from the flash drive: without it the file cannot be opened, by a thief or by you. Restoring asks for the same password.</p>
+  <h3>SHA and insurance claims, in batches</h3>
+  <ul>
+    <li>Each claim shows the diagnosis and its ICD-10 code, to copy into the SHA portal or insurer form. Red badges warn of details the payer will reject, such as no SHA number, no diagnosis or no ICD-10 code. Fix them on the patient or visit first.</li>
+    <li>Tick several claims, then <b>Mark submitted</b> (with an optional batch reference) after sending them, or <b>Record one remittance</b> when one payment covers many claims. A claim the payer paid only in part is recorded with <b>Edit</b>.</li>
+    <li>Search finds a claim by patient, SHA number, claim number or receipt. Ages over 30 days show amber and over 60 days red: follow those up.</li>
+  </ul>
 </section>
 
 <!-- 14 -->

@@ -29,16 +29,16 @@ This pack maps every requirement we could find in the public texts to the MediCo
 | 8(2) | Self-attestation before applying | Sections B–F below are the draft attestation | Partly | Fill in the official form (First Schedule) |
 | 8(3)(a)–(c) | Proof of fee payment; incorporation; health data controller particulars | PSS business name registration exists | Gap | Fee KES 20,000 application + KES 500,000 hospital-wide HMIS testing (Second Schedule). Attach the business registration certificate |
 | 8(3)(d) | System manual and requirements specification | User manual at `web/public/manual`; this pack; `docs/SECURITY.md`; `docs/dha-certification/AFYALINK-SHA-INTEGRATION-DESIGN.md` | Partly | Write a formal requirements specification (SRS) from the test matrix |
-| 8(3)(f) | ODPC registration as data controller and processor | Not done | **Gap** | Register PSS as processor; each facility registers as controller (PSS helps at onboarding) |
+| 8(3)(f) | ODPC registration as data controller and processor | Checklist ready (`ODPC-REGISTRATION-CHECKLIST.md`) | **Gap** (to file) | Register PSS as processor; each facility registers as controller |
 | 8(3) | Security, privacy and confidentiality policy | Controls documented in `docs/SECURITY.md` | Partly | Turn it into a signed policy |
-| 8(3) | Backup and recovery policy | Encrypted backup, restore, daily automatic copies (`server/backup.js`); tests "API Backup" ×6 | Met (technical) | Write the policy document |
-| 8(3) | Cyber security assessment report | Internal audit only (`MEDICORE-AUDIT.md`) | **Gap** | Commission an external penetration test |
+| 8(3) | Backup and recovery policy | Encrypted backup; all-or-nothing restore with staged verification and rollback; daily automatic copies (`server/backup.js`) | Met (technical) | API Backup ×6; R3 Restore ×10. Write the policy document |
+| 8(3) | Cyber security assessment report | Scope written (`PEN-TEST-SCOPE.md`) | **Gap** (to commission) | Commission the external test |
 | Schedule | Tax compliance certificate; DPIA report | — | Gap | Get the KRA TCC; DPIA template in section F |
 | 10(3)–(4) | Certificate valid 2 years; re-certify | — | Planned | Diary renewal at 22 months |
 | 11(1)(a)–(b) | Updates, bug fixes, change logs | Git history (signed commits, Stevedenzel Mungai); `version.txt` | Met | Publish release notes per version |
 | 11(1)(c)–(d) | Data quality assessments, with records | Server validation: impossible vitals, future dates, duplicates, price rules (tests "API Triage", "API OPD") | Partly | Add a monthly data-quality report (missing ICD-10, missing consent, unvalidated results) |
 | 11(1)(e) | Tell DHA about changes affecting security, function, reporting or interoperability | — | Process | Release checklist item |
-| 11(1)(f), HIM 7(2) | Breach notification: DHA within 24 h (Form 1); ODPC per DPA s.43; corrective report within 48 h | No incident procedure yet | **Gap** | Incident response plan (section F) |
+| 11(1)(f), HIM 7(2) | Breach notification: DHA within 24 h (Form 1); ODPC per DPA s.43; corrective report within 48 h | `INCIDENT-RESPONSE-PLAN.md` | Partly | Adopt and rehearse at each facility |
 | 12(2) | Comply with changed standards within 6 months | — | Process | Standards watch owner at PSS |
 
 ## B. Functionality and data quality (E-Health Regs 6(1)(a), (b))
@@ -75,7 +75,7 @@ This pack maps every requirement we could find in the public texts to the MediCo
 | 9(1)(d)(iii) | Encryption at rest and in transit | HTTPS on the LAN with a self-signed certificate (`security.js`); at-rest via BitLocker, EFS, LUKS or FileVault, checked and shown in Settings | Partly | R2 HTTPS ×2, R2 At rest. Go-live rule: disk encryption on. Application-level database encryption (SQLCipher) is on the roadmap |
 | 9(1)(d)(i), (vii) | Firewall, intrusion detection, vulnerability assessment, incident response | Rate limits on public forms; forwarded-for trusted only from loopback | **Gap** | External pen test; IR plan; Windows Firewall rule in the installer |
 | 9(1)(e) | Encrypted backups, restricted access | AES-256-GCM `.mcbak`, admin only, password needed | Met | API Backup ×6; UI Backup |
-| — | Session security | Tokens stored as SHA-256 hashes; sign-out removes them | Met | R2 Sessions ×3 |
+| — | Session security | HttpOnly SameSite=Strict session cookie, CSRF value on every write, tokens stored as SHA-256 hashes; the old header is accepted for one release | Met | R2 Sessions ×3; R3 Cookies ×9 |
 
 ## D. Privacy, consent and data-subject rights (HIM Regs 10–22; DPA 2019)
 
@@ -86,8 +86,8 @@ This pack maps every requirement we could find in the public texts to the MediCo
 | HIM 15 | Correction within 72 h of a written request | Records editable, every edit audited | Partly | Add a "correction request" register with a 72-hour timer |
 | HIM 17 | Patient access to their record | Not in MediCore (the national patient portal holds the SHR) | n/a / Gap | Printable patient summary exists through the referral note; add a "patient copy" print |
 | HIM 11 | Archive after 20 years inactive; notice in year 20 | No archiving | Gap (long-term) | Not urgent: the first records reach 20 years in 2046 |
-| HIM 7(2); DPA s.43 | Breach notification | No procedure | **Gap** | IR plan with Form 1 template; ODPC 72-hour notice |
-| DPA s.31 | DPIA for high-risk processing | Not done | **Gap** | DPIA outline: data inventory (registration, clinical, lab, pharmacy, billing), flows (LAN, backups, SHA), risks (device theft, shared PINs, LAN sniffing), controls (sections C and D) |
+| HIM 7(2); DPA s.43 | Breach notification | `INCIDENT-RESPONSE-PLAN.md`: 24 h DHA, 48 h processor to controller, 72 h ODPC, contents per reg. 38 | Partly | Adopt at each facility |
+| DPA s.31 | DPIA for high-risk processing | Worked template for a clinic (`DPIA-TEMPLATE-CLINIC.md`) | Partly | Each facility completes and submits its own (s.31(5): 60 days before processing) |
 
 ## E. Interoperability (E-Health Regs 6(1)(d); Exchange Regs; eClaims IG)
 

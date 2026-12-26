@@ -51,14 +51,25 @@ Code: `server/security.js` (`diskStatus`, `POST /api/security/encrypt-folder`).
 - **PINs** are stored as salted scrypt hashes (`server/guard.js` `hashPin`).
 - **Lockout:** an account locks after 5 wrong PINs, and a connection after 30 (`check`, `failed`). Sign-ins and wrong PINs go to the audit trail.
 - **Two-step sign-in (TOTP, RFC 6238).** Any user can switch it on under Settings → My account; it is strongly advised for administrators. It works with Google or Microsoft Authenticator. Codes cannot be reused, and one step of clock drift is allowed. An administrator can reset it for a lost phone (Staff & access → Edit → Reset two-step sign-in). Code: `guard.js` `totpCheck`; `index.js` `/api/me/mfa/*` and `/api/login`.
-- **Sessions.** The browser keeps a random 192-bit token. The server stores only `h1$` + SHA-256 of it (`db.js` `tokenHash`), so a copied `registry.db` cannot be used to sign in. Older plain tokens are hashed in place on upgrade. Sessions last 30 days, or 7 for Pentarch support. Changing a PIN signs out the person's other devices.
+- **Sessions.**
+  - After sign-in the browser holds the session in an **HttpOnly, SameSite=Strict cookie** (`mc_session`), so page scripts cannot read it. The cookie is marked `Secure` on HTTPS.
+  - Every write made with the cookie must carry an `x-csrf` header. Its value is derived from the session and handed to the page in a readable `mc_csrf` cookie; a missing or wrong value is refused with 403.
+  - The server stores only `h1$` + SHA-256 of the token (`db.js` `tokenHash`), so a copied `registry.db` cannot be used to sign in.
+  - Sessions last 30 days, or 7 for Pentarch support. Changing a PIN signs out the person's other devices; signing out clears both cookies.
+  - **Transition, this release only:** the old `x-token` header and the token in the sign-in response still work, so pages loaded before the upgrade keep working until they reload. Responses to header-authenticated requests carry `Deprecation: true`. Both are removed in 2.4.
+  - Code: `index.js` `setSessionCookies`, `csrfFor` and the `/api` middleware; `web/src/api.js` `authHeaders`.
 - **Pentarch support account.** Each install gets its own random 8-digit PIN, kept in `data/pentarch-support-pin.txt` (`db.js`).
 
 ## 4. Backups
 
 - **Downloaded backups** are encrypted with AES-256-GCM. The key is derived with scrypt (N = 2¹⁵) from a password the administrator chooses, and a wrong password or damaged file is refused (`server/backup.js` `seal`/`open`).
 - **Daily automatic copies** are kept in `data/backups` for 7 days, on the same, encrypted, disk.
-- **Before every restore**, a safety copy is saved in `data/backups/before-restore-*`.
+- **Restore is all-or-nothing across branches** (`server/backup.js`):
+  1. Each branch is loaded into a staged copy (`branch-<id>.restore.db`).
+  2. The staged copy is checked: row counts per table, money totals to the cent, and SQLite `integrity_check`.
+  3. A safety copy of every live branch is saved in `data/backups/before-restore-*`.
+  4. The staged files are swapped in.
+  - If loading any branch fails, nothing changes. If a swap fails, the branches already swapped are put back.
 
 ## 5. Audit trail
 

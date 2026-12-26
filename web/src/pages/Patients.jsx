@@ -39,7 +39,7 @@ export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
       <div className="fields">
         <Field label="First name *"><input value={p.first_name || ''} onChange={e => set('first_name', e.target.value)} autoFocus /></Field>
         <Field label="Last name *"><input value={p.last_name || ''} onChange={e => set('last_name', e.target.value)} /></Field>
-        <Field label="Sex *"><div className="seg" role="radiogroup" aria-label="Sex">{[['F', 'Female'], ['M', 'Male']].map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={p.sex === k} className={p.sex === k ? 'on' : ''} onClick={() => set('sex', k)}>{l}</button>)}</div></Field>
+        <div className="f"><span id="pf-sex">Sex *</span><div className="seg" role="radiogroup" aria-labelledby="pf-sex" style={{ alignSelf: 'flex-start' }}>{[['F', 'Female'], ['M', 'Male']].map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={p.sex === k} className={p.sex === k ? 'on' : ''} onClick={() => set('sex', k)}>{l}</button>)}</div></div>
         <Field label="Date of birth *"><input type="date" value={p.dob || ''} max={localDay()} onChange={e => { set('dob', e.target.value); setAgeY(''); }} /></Field>
         <Field label="…or age in years" hint="Estimates date of birth"><input type="number" min="0" max="120" value={ageY} onChange={e => fromAge(e.target.value)} placeholder="e.g. 34" /></Field>
         <Field label="Phone"><input value={p.phone || ''} onChange={e => set('phone', e.target.value)} placeholder="07XX XXX XXX" /></Field>
