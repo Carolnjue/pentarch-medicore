@@ -71,7 +71,7 @@ export default function App() {
   const chooseBranch = id => { setBranch(id); setB(id); setCfg(null); window.location.hash = '#/'; };
   const refreshProfile = async () => { const p = await api.get('/me'); const s = { ...getSession(), ...p }; setSession(s); setS(s); };
   const loadConfig = () => branch && api.get('/config').then(setCfg).catch(e => toast(e.message, true));
-  useEffect(() => { setCfg(null); if (session && branch) loadConfig(); }, [session?.token, branch]);
+  useEffect(() => { setCfg(null); if (session && branch) loadConfig(); }, [session?.user?.id, branch]);
   useEffect(() => {
     const c = cfg?.config;
     document.documentElement.style.setProperty('--brand', c?.color || '#0f766e');

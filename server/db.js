@@ -450,6 +450,11 @@ function clearSample({ zeroStock = true } = {}) {
 }
 
 // Delete a branch database file (used when Pentarch removes an expired online demo)
+// close a branch database so its file can be replaced (restore); the next openBranch() opens the new file
+function closeBranch(branchId) {
+  if (open[branchId]) { try { open[branchId].exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch {} open[branchId].close(); delete open[branchId]; }
+  if (Number(currentBranch) === Number(branchId)) db = null;
+}
 function dropBranch(branchId) {
   if (open[branchId]) { open[branchId].close(); delete open[branchId]; }
   const f = dbFile(branchId);
@@ -462,6 +467,7 @@ function nextMrn() {
 }
 
 module.exports = {
+  closeBranch, dbFile, DatabaseSync,
   tokenHash, MONEY_COLUMNS, auditInsert, auditVerify,
   get db() { return db; }, get currentBranch() { return currentBranch; },
   R, hashPin, verifyPin, use, openBranch, all, get, run, tx, now, addDays, dateOnly, iso, today,

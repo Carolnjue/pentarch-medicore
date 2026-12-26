@@ -1,6 +1,6 @@
 import { LicencePanel } from '../shared/Licence';
 import React, { useContext, useState } from 'react';
-import { api, getSession, getBranchId } from '../api';
+import { api, getSession, getBranchId, authHeaders } from '../api';
 import { ConfigContext, ROLES } from '../App';
 import QRCode from 'qrcode';
 import { useData, Field, Tabs, Badge, act, money, PageHead, Tip, Modal, Icon, toast } from '../ui';
@@ -261,7 +261,7 @@ function BackupCard({ reload }) {
     setBusy(true);
     try {
       const s = getSession();
-      const r = await fetch('/api/backup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-token': s?.token || '', 'x-branch': getBranchId() || '' }, body: JSON.stringify({ password: pw.a }) });
+      const r = await fetch('/api/backup', { method: 'POST', credentials: 'same-origin', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ password: pw.a }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Backup failed');
       const name = (r.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'MediCore-backup.mcbak';
       const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
@@ -272,7 +272,7 @@ function BackupCard({ reload }) {
     setBusy(true);
     try {
       const s = getSession();
-      const r = await fetch('/api/restore', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-token': s?.token || '', 'x-branch': getBranchId() || '', 'x-backup-password': encodeURIComponent(rpw) }, body: file });
+      const r = await fetch('/api/restore', { method: 'POST', credentials: 'same-origin', headers: authHeaders({ 'content-type': 'application/octet-stream', 'x-backup-password': encodeURIComponent(rpw) }), body: file });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Restore failed');
       toast(`Restored the backup made ${new Date(d.made_at).toLocaleString('en-KE')}`); setFile(null); setConfirm(''); setTimeout(() => location.reload(), 1200);

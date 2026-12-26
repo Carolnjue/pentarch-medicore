@@ -62,7 +62,12 @@ const NO_BRANCH = ['/api/onboard', '/api/me', '/api/me/pin', '/api/logout'];
 app.use('/api', (req, res, next) => {
   const full = '/api' + req.path;
   if (OPEN.includes(full) || full.startsWith('/api/public')) return next();
-  const token = req.get('x-token');
+  const fromCookie = readCookies(req)[SESSION_COOKIE];
+  const token = fromCookie || req.get('x-token');
+  if (!fromCookie && token) res.set('Deprecation', 'true'); // old page still sending the header: works this release only
+  // a write made with the cookie must prove it came from a MediCore page (CSRF)
+  if (fromCookie && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('x-csrf') !== csrfFor(fromCookie))
+    return res.status(403).json({ error: 'Security check failed. Reload the page and try again.', code: 'csrf' });
   const s = token && R.get('SELECT * FROM sessions WHERE token=?', D.tokenHash(token));
   let u = s && R.get('SELECT * FROM users WHERE id=? AND active=1', s.user_id);
   // sign-ins last 30 days (7 for Pentarch superadmin), then the person enters their PIN again
@@ -138,11 +143,30 @@ function profile(u) {
   return { user: { id: u.id, name: u.name, username: u.username, role: u.role, org_id: u.org_id, branch_id: u.branch_id, mfa: !!u.totp_on },
     org: u.org_id ? R.get('SELECT * FROM orgs WHERE id=?', u.org_id) : null, branches };
 }
-function sessionFor(u) {
+// Sessions travel in an HttpOnly, SameSite=Strict cookie, so page scripts can never read the token.
+// Writes made with the cookie must also carry x-csrf: a value derived from the session token and given to the page in a
+// readable cookie (mc_csrf). Another site can neither read it nor send the session cookie (SameSite=Strict).
+// Transition (this release only): the token is still returned in the sign-in response and the old x-token header is
+// accepted, so browsers still running the previous MediCore page keep working until they reload. Remove in 2.4.
+const SESSION_COOKIE = 'mc_session', CSRF_COOKIE = 'mc_csrf';
+const csrfFor = token => crypto.createHash('sha256').update('csrf:' + token).digest('hex').slice(0, 40);
+const readCookies = req => Object.fromEntries(String(req.headers.cookie || '').split(';').map(c => c.trim()).filter(Boolean)
+  .map(c => { const i = c.indexOf('='); return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))]; }));
+function setSessionCookies(req, res, token, days = 30) {
+  const tail = `; SameSite=Strict; Path=/; Max-Age=${days * 86400}${req.secure ? '; Secure' : ''}`;
+  res.append('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly${tail}`);
+  res.append('Set-Cookie', `${CSRF_COOKIE}=${csrfFor(token)}${tail}`);
+}
+function clearSessionCookies(req, res) {
+  for (const c of [SESSION_COOKIE, CSRF_COOKIE]) res.append('Set-Cookie', `${c}=; Path=/; Max-Age=0; SameSite=Strict${c === SESSION_COOKIE ? '; HttpOnly' : ''}`);
+}
+function sessionFor(u, req, res) {
   const token = crypto.randomBytes(24).toString('hex');
   R.run('INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,?)', D.tokenHash(token), u.id, now());
+  if (res) setSessionCookies(req, res, token, u.role === 'superadmin' ? 7 : 30);
   return { token, ...profile(u) };
 }
+const requestToken = req => readCookies(req)[SESSION_COOKIE] || req.get('x-token') || null;
 const slug = s => (s || 'facility').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ')[0].slice(0, 12) || 'facility';
 function uniqueUsername(base) { let u = base, i = 2; while (R.get('SELECT id FROM users WHERE username=?', u)) u = base + i++; return u; }
 
@@ -159,7 +183,7 @@ app.get('/api/login-users', wrap(() => {
   if (orgs.length !== 1) return { org: null, users: [] };
   return { org: orgs[0], users: R.all("SELECT id,name,username,role FROM users WHERE org_id=? AND active=1 ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, id", orgs[0].id) };
 }));
-app.post('/api/login', wrap(req => {
+app.post('/api/login', wrap((req, res) => {
   const name = String(req.body.username || '').trim().toLowerCase(), keys = ['u:' + name, 'ip:' + req.ip];
   G.check(keys);
   const u = R.get('SELECT * FROM users WHERE username=? AND active=1', name);
@@ -176,7 +200,7 @@ app.post('/api/login', wrap(req => {
   G.passed(keys);
   if (u.role !== 'superadmin') logAuth(u, `signed in from ${req.ip}${u.totp_on ? ' (two-step)' : ''}`);
   if (G.isLegacy(u.pin_hash)) R.run('UPDATE users SET pin_hash=? WHERE id=?', D.hashPin(String(req.body.pin)), u.id); // upgrade older PIN hashes on sign-in
-  return sessionFor(u);
+  return sessionFor(u, req, res);
 }));
 // ---------- two-step sign-in (authenticator app) for the signed-in user ----------
 app.post('/api/me/mfa/setup', wrap(req => {
@@ -201,7 +225,7 @@ app.post('/api/me/mfa/disable', wrap(req => {
   audit(req, 'two-step sign-in switched off', 'user', u.id);
   return { ok: true };
 }));
-app.post('/api/logout', wrap(req => { R.run('DELETE FROM sessions WHERE token=?', D.tokenHash(req.get('x-token'))); return { ok: true }; }));
+app.post('/api/logout', wrap((req, res) => { const t = requestToken(req); if (t) R.run('DELETE FROM sessions WHERE token=?', D.tokenHash(t)); clearSessionCookies(req, res); return { ok: true }; }));
 app.get('/api/me', wrap(req => profile(req.user)));
 app.post('/api/me/pin', wrap(req => {
   const { old_pin, new_pin } = req.body;
@@ -209,7 +233,7 @@ app.post('/api/me/pin', wrap(req => {
   if (!D.verifyPin(req.user.pin_hash, old_pin)) { G.failed(['u:' + req.user.username]); fail('Current PIN is wrong'); }
   if (!/^\d{4,8}$/.test(String(new_pin))) fail('PIN must be 4 to 8 digits');
   R.run('UPDATE users SET pin_hash=? WHERE id=?', D.hashPin(String(new_pin)), req.user.id);
-  R.run('DELETE FROM sessions WHERE user_id=? AND token!=?', req.user.id, D.tokenHash(req.get('x-token'))); // sign out other devices
+  R.run('DELETE FROM sessions WHERE user_id=? AND token!=?', req.user.id, D.tokenHash(requestToken(req))); // sign out other devices
   return { ok: true };
 }));
 
@@ -225,7 +249,7 @@ function createBranch(orgId, b, sample) {
   D.createBranchDb(id, c, sample);
   return id;
 }
-app.post('/api/onboard', wrap(req => {
+app.post('/api/onboard', wrap((req, res) => {
   const b = req.body;
   // only the very first set-up on this computer, or Pentarch, may create a new organisation
   if (req.user && req.user.role !== 'superadmin') fail('Only Pentarch can add a new organisation. To add a branch, use Branches.', 403);
@@ -250,7 +274,7 @@ app.post('/api/onboard', wrap(req => {
     }
   }
   if (req.user?.role === 'superadmin') return { ok: true, org_id: orgId, branch_id: branchId, admin_username: adminUser };
-  return { ...sessionFor(R.get('SELECT * FROM users WHERE id=?', adminId)), branch_id: branchId, admin_username: adminUser };
+  return { ...sessionFor(R.get('SELECT * FROM users WHERE id=?', adminId), req, res), branch_id: branchId, admin_username: adminUser };
 }));
 
 // ---------- organisation: branches, users, unified overview ----------

@@ -1,15 +1,20 @@
-// Fetch wrapper for the MediCore local server: carries the session token and the selected branch
+// Fetch wrapper for the MediCore local server. The session itself is an HttpOnly cookie the page cannot read;
+// every request carries the selected branch, and every write carries the CSRF value from the readable mc_csrf cookie.
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-let session = store.get('mc_session'); // { token, user, org, branches }
+let session = store.get('mc_session'); // { user, org, branches } (older versions also kept a token here)
 let branchId = store.get('mc_branch');
 let onExpired = () => {};
 
 export const getSession = () => session;
 export const getBranchId = () => branchId;
-export function setSession(s) { session = s; store.set('mc_session', s); if (!s) setBranch(null); }
+// the token in a sign-in response is for older pages only; this page relies on the cookie and never stores it
+export function setSession(s) { if (s) { const { token, ...rest } = s; s = rest; } session = s; store.set('mc_session', s); if (!s) setBranch(null); }
+export const csrf = () => (document.cookie.match(/(?:^|; )mc_csrf=([^;]+)/) || [])[1] || '';
+// headers for a raw fetch (file uploads and downloads)
+export const authHeaders = (extra = {}) => ({ 'x-branch': branchId || '', 'x-csrf': csrf(), ...(session?.token ? { 'x-token': session.token } : {}), ...extra });
 export function setBranch(id) { branchId = id; store.set('mc_branch', id); }
 export function onSessionExpired(fn) { onExpired = fn; }
 
@@ -18,7 +23,8 @@ async function call(method, url, body) {
   try {
     res = await fetch('/api' + url, {
       method,
-      headers: { 'content-type': 'application/json', 'x-token': session?.token || '', 'x-branch': branchId || '' },
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {

@@ -139,7 +139,7 @@ module.exports = function cloud(app, H) {
   }));
   // Website "Try the demo" form: makes a lead (for the referring agent if a code was given) and a demo
   const recent = {};
-  app.post('/api/public/demo', wrap(req => {
+  app.post('/api/public/demo', wrap((req, res) => {
     const b = req.body;
     if (!b.facility?.trim() || !b.contact?.trim() || !b.phone) fail('Facility name, your name and phone are required');
     if (!PHONE.test(String(b.phone).replace(/\s/g, ''))) fail('Enter a valid Kenyan phone number, e.g. 0712 345 678');
@@ -158,7 +158,7 @@ module.exports = function cloud(app, H) {
     R.run('UPDATE leads SET demo_org_id=?, demo_user=?, demo_pin=?, demo_ends=? WHERE id=?', d.org_id, d.username, d.pin, d.ends, leadId);
     recent[ip].push(Date.now());
     const u = R.get('SELECT * FROM users WHERE username=?', d.username);
-    return { ...d, session: H.sessionFor(u) };
+    return { ...d, session: H.sessionFor(u, req, res) };
   }));
 
   // ---------- winning a client: commission and licence key ----------

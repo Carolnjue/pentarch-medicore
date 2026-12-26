@@ -94,29 +94,73 @@ module.exports = function backup(app, H) {
       if (!target) fail(`The backup has a branch "${b.name}" that is not in this facility. Add a branch with that name first, or ask Pentarch.`);
       map[b.id] = target.id;
     }
-    // a safety copy of every branch first, so a wrong file can be undone (data/backups/before-restore-<time>)
-    const safe = path.join(AUTO, 'before-restore-' + now().replace(/[:.]/g, '-'));
+    // Restore is all-or-nothing across branches:
+    //  1. stage: copy each branch's structure into branch-<id>.restore.db and load the backup rows into it;
+    //  2. verify: row counts per table match the file, money totals match to the cent, SQLite integrity_check is ok;
+    //  3. safety copy of every live branch (data/backups/before-restore-<time>);
+    //  4. swap: close each live database and rename the staged file over it. If any rename fails, the files already
+    //     swapped are put back, so the facility is never left with some branches restored and others not.
+    const stamp = now().replace(/[:.+]/g, '-');
+    const staged = {};
+    const cleanup = () => { for (const f of Object.values(staged)) for (const x of [f, f + '-journal']) fs.rmSync(x, { force: true }); };
+    try {
+      for (const [fromId, toId] of Object.entries(map)) {
+        const file = D.dbFile(toId).replace(/\.db$/, '.restore.db');
+        fs.rmSync(file, { force: true });
+        D.openBranch(toId).exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+        staged[toId] = file;
+        const db = new D.DatabaseSync(file);
+        try {
+          const tabs = tables(db);
+          db.exec('BEGIN');
+          for (const t of tabs) db.prepare(`DELETE FROM "${t}"`).run();
+          const want = {};
+          for (const [t, rows] of Object.entries(data.branch_data[fromId] || {})) {
+            if (!tabs.includes(t) || !rows.length) continue;
+            const cols = db.prepare(`PRAGMA table_info("${t}")`).all().map(c => c.name);
+            // backups made before money moved to whole cents carry "amount"; the database now keeps "amount_c"
+            const money = (D.MONEY_COLUMNS[t] || []).filter(c => !(c + '_c' in rows[0]) && c in rows[0]);
+            const use = Object.keys(rows[0]).filter(c => cols.includes(c));
+            const all = [...use, ...money.map(c => c + '_c')];
+            const st = db.prepare(`INSERT INTO "${t}"(${all.map(c => `"${c}"`).join(',')}) VALUES(${all.map(() => '?').join(',')})`);
+            for (const r of rows) st.run(...use.map(c => r[c]), ...money.map(c => r[c] == null ? null : Math.round(r[c] * 100)));
+            want[t] = { n: rows.length, cents: (D.MONEY_COLUMNS[t] || []).reduce((a, c) => a + rows.reduce((x, r) => x + Math.round((r[c + '_c'] ?? (r[c] == null ? 0 : r[c] * 100)) || 0), 0), 0) };
+          }
+          db.exec('COMMIT');
+          for (const [t, w] of Object.entries(want)) {
+            const n = db.prepare(`SELECT COUNT(*) n FROM "${t}"`).get().n;
+            if (n !== w.n) throw new Error(`${t}: ${n} rows loaded, the file has ${w.n}`);
+            const mc = D.MONEY_COLUMNS[t];
+            if (mc) { const got = db.prepare(`SELECT ${mc.map(c => `COALESCE(SUM("${c}_c"),0)`).join(' + ')} s FROM "${t}"`).get().s; if (got !== w.cents) throw new Error(`${t}: money totals differ from the file`); }
+          }
+          const ic = db.prepare('PRAGMA integrity_check').get();
+          if (Object.values(ic)[0] !== 'ok') throw new Error('integrity check failed');
+        } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; } finally { db.close(); }
+      }
+    } catch (e) { cleanup(); fail('Restore stopped before anything was changed: ' + e.message); }
+    // a safety copy of every branch, so a wrong file can be undone (data/backups/before-restore-<time>)
+    const safe = path.join(AUTO, 'before-restore-' + stamp);
     fs.mkdirSync(safe, { recursive: true });
     for (const toId of Object.values(map)) D.openBranch(toId).exec(`VACUUM INTO '${path.join(safe, `branch-${toId}.db`).replace(/'/g, "''")}'`);
-    for (const [fromId, toId] of Object.entries(map)) {
-      const db = D.openBranch(toId);
-      const tabs = tables(db);
-      db.exec('BEGIN');
-      try {
-        for (const t of tabs) db.prepare(`DELETE FROM "${t}"`).run();
-        for (const [t, rows] of Object.entries(data.branch_data[fromId] || {})) {
-          if (!tabs.includes(t) || !rows.length) continue;
-          const cols = db.prepare(`PRAGMA table_info("${t}")`).all().map(c => c.name);
-          // backups made before money moved to whole cents carry "amount"; the database now keeps "amount_c"
-          const money = (D.MONEY_COLUMNS[t] || []).filter(c => !(c + '_c' in rows[0]) && c in rows[0]);
-          const use = Object.keys(rows[0]).filter(c => cols.includes(c));
-          const all = [...use, ...money.map(c => c + '_c')];
-          const st = db.prepare(`INSERT INTO "${t}"(${all.map(c => `"${c}"`).join(',')}) VALUES(${all.map(() => '?').join(',')})`);
-          for (const r of rows) st.run(...use.map(c => r[c]), ...money.map(c => r[c] == null ? null : Math.round(r[c] * 100)));
-        }
-        db.exec('COMMIT');
-      } catch (e) { db.exec('ROLLBACK'); fail('Restore stopped, nothing changed in that branch: ' + e.message); }
+    const swapped = [];
+    try {
+      for (const toId of Object.values(map)) {
+        const live = D.dbFile(toId);
+        D.closeBranch(toId);
+        for (const x of [live + '-wal', live + '-shm']) fs.rmSync(x, { force: true });
+        fs.renameSync(live, live + '.prev');
+        swapped.push(toId);
+        if (process.env.MEDICORE_TEST_FAIL_SWAP && swapped.length === Number(process.env.MEDICORE_TEST_FAIL_SWAP)) throw new Error('simulated failure while swapping');
+        fs.renameSync(staged[toId], live);
+      }
+    } catch (e) {
+      for (const toId of swapped) { const live = D.dbFile(toId); D.closeBranch(toId); if (fs.existsSync(live + '.prev')) { fs.rmSync(live, { force: true }); fs.renameSync(live + '.prev', live); } }
+      cleanup();
+      if (req.branch) D.use(req.branch.id);
+      fail('Restore stopped and every branch was put back as it was: ' + e.message, 500);
     }
+    for (const toId of swapped) fs.rmSync(D.dbFile(toId) + '.prev', { force: true });
+    for (const toId of Object.values(map)) D.openBranch(toId);
     if (req.branch) D.use(req.branch.id);
     audit(req, 'restored backup from ' + data.made_at, 'org', orgId);
     return { ok: true, branches: Object.keys(map).length, made_at: data.made_at, safety_copy: safe };
