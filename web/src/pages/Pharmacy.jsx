@@ -170,7 +170,7 @@ function POS() {
       {items && !results.length && <Empty icon="search">Nothing matches “{q}”.</Empty>}
     </div>
     <div id="pos-cart" className="card stack cart" style={{ position: 'sticky', top: 16, alignSelf: 'start' }}>
-      <div className="row"><h3 style={{ margin: 0 }}>Cart</h3><span className="faint small right">{cart.reduce((a, l) => a + l.qty, 0)} item{cart.length === 1 ? '' : 's'} · <kbd>F2</kbd> search · <kbd>F8</kbd> park · <kbd>F9</kbd> pay</span></div>
+      <div className="row"><h3 style={{ margin: 0 }}>Cart</h3><span className="faint small right">{cart.reduce((a, l) => a + l.qty, 0)} item{cart.reduce((a, l) => a + l.qty, 0) === 1 ? '' : 's'} · <kbd>F2</kbd> search · <kbd>F8</kbd> park · <kbd>F9</kbd> pay</span></div>
       {parked.length > 0 && <div className="row small" style={{ gap: 6 }}><span className="muted">Parked:</span>{parked.map(p => <button key={p.id} className="sm" onClick={() => resume(p)} title={`Parked ${new Date(p.at).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' })}`}>{p.label} · {p.lines.length}</button>)}</div>}
       <CustomerPicker value={cust} onChange={setCust} />
       {cart.map((l, i) => <div key={i} className="stack" style={{ gap: 6, borderBottom: '1px solid var(--line)', paddingBottom: 10 }}>

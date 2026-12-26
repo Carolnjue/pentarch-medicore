@@ -18,7 +18,7 @@ app.use((req, res, next) => {
   if (!req.path.startsWith('/site') && !req.path.startsWith('/api/public')) res.set('X-Frame-Options', 'SAMEORIGIN');
   next();
 });
-app.set('trust proxy', true); // behind the host's web server, use the visitor's real address
+app.set('trust proxy', 'loopback'); // only the host's own web server may say who the visitor is; on a LAN a forged X-Forwarded-For is ignored
 // The Pentarch website may post the "Try the demo" form straight to this server
 app.use('/api/public', (req, res, next) => {
   const o = req.get('origin') || '';
@@ -1389,6 +1389,15 @@ function publicLimit(req, kind, max = 20) {
   list.push(Date.now()); publicHits.set(k, list);
 }
 setInterval(() => { for (const [k, l] of publicHits) if (!l.some(t => Date.now() - t < 3600e3)) publicHits.delete(k); }, 30 * 60e3).unref();
+// the public website forms are open to anyone: cap them per address so a script cannot flood the queue
+const PUBLIC_HITS = new Map();
+app.use(['/api/public/booking', '/api/public/order'], (req, res, next) => {
+  if (req.method !== 'POST') return next();
+  const k = req.ip, t = Date.now(), h = (PUBLIC_HITS.get(k) || []).filter(x => t - x < 10 * 60e3);
+  if (h.length >= 15) return res.status(429).json({ error: 'Too many requests from this connection. Please call the facility instead.' });
+  h.push(t); PUBLIC_HITS.set(k, h); next();
+});
+setInterval(() => { const t = Date.now(); for (const [k, h] of PUBLIC_HITS) if (!h.some(x => t - x < 10 * 60e3)) PUBLIC_HITS.delete(k); }, 10 * 60e3).unref();
 app.post('/api/public/booking', wrap(req => {
   publicBranch(req);
   publicLimit(req, 'booking');
