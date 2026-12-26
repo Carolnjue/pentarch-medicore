@@ -36,6 +36,15 @@ export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
         <Field label="Allergies" span={2}><input value={p.allergies || ''} onChange={e => set('allergies', e.target.value)} placeholder="e.g. Penicillin (leave blank if none)" /></Field>
         <Field label="Chronic conditions" span={2}><input value={p.chronic || ''} onChange={e => set('chronic', e.target.value)} placeholder="e.g. Hypertension" /></Field>
         <Field label="Next of kin (name, relationship, phone)" span={4}><input value={p.next_of_kin || ''} onChange={e => set('next_of_kin', e.target.value)} /></Field>
+        <div style={{ gridColumn: '1 / -1' }} className="consent">
+          <b className="small">Privacy notice and sharing</b>
+          <p className="faint small" style={{ margin: '2px 0 6px' }}>Tell the patient: we keep their record to treat them, under the Data Protection Act 2019. With their agreement we share what is needed with SHA or their insurer for payment, with the national Shared Health Record, and with facilities we refer them to. Saying no does not affect their care here.</p>
+          <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
+            <label className="check"><input type="radio" name="consent" checked={p.consent_share === true || p.consent_share === 1} onChange={() => set('consent_share', true)} />Patient agrees to sharing</label>
+            <label className="check"><input type="radio" name="consent" checked={p.consent_share === false || p.consent_share === 0} onChange={() => set('consent_share', false)} />Patient does not agree</label>
+            {p.consent_at && <span className="faint small">Recorded {new Date(p.consent_at).toLocaleDateString('en-KE')} by {p.consent_by}</span>}
+          </div>
+        </div>
       </div>
       {!initial?.id && <div className="stack mt">
         <label className="check"><input type="checkbox" checked={visit} onChange={e => setVisit(e.target.checked)} />Start a visit and add to the queue now</label>

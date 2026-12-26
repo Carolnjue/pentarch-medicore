@@ -133,6 +133,20 @@ export default function Lab() {
   );
 }
 
+// reference ranges of a panel's parameters, editable by an administrator
+function ParamRanges({ testId }) {
+  const [rows, reload] = useData(`/lab/tests/${testId}/params`, [testId]);
+  const [ed, setEd] = useState({});
+  if (!rows?.length) return null;
+  const save = async p => { await act(() => api.put('/lab/params/' + p.id, { ...p, ...ed[p.id] }), `${p.name} range saved`); setEd({ ...ed, [p.id]: undefined }); reload(); };
+  const cell = (p, k) => <input type="number" step="any" aria-label={`${p.name} ${k}`} value={ed[p.id]?.[k] ?? p[k] ?? ''} onChange={e => setEd({ ...ed, [p.id]: { ...ed[p.id], [k]: e.target.value } })} style={{ width: 78 }} />;
+  return <div className="mt"><b className="small">Panel reference ranges</b><p className="faint small" style={{ margin: '2px 0 6px' }}>Set these to your own analyser's ranges. Changes are recorded in the audit trail.</p>
+    <table className="table small"><thead><tr><th>Parameter</th><th>Unit</th><th>Low</th><th>High</th><th>Female low</th><th>Female high</th><th>Critical low</th><th>Critical high</th><th /></tr></thead>
+      <tbody>{rows.filter(p => p.kind === 'numeric').map(p => <tr key={p.id}><td>{p.name}</td><td className="faint">{p.unit}</td>
+        <td>{cell(p, 'ref_low')}</td><td>{cell(p, 'ref_high')}</td><td>{cell(p, 'ref_low_f')}</td><td>{cell(p, 'ref_high_f')}</td><td>{cell(p, 'crit_low')}</td><td>{cell(p, 'crit_high')}</td>
+        <td>{ed[p.id] && <button className="sm primary" onClick={() => save(p)}>Save</button>}</td></tr>)}</tbody></table></div>;
+}
+
 function Catalogue({ tests, reload, admin }) {
   const [edit, setEdit] = useState(null);
   const [adding, setAdding] = useState(null);
@@ -158,7 +172,7 @@ function Catalogue({ tests, reload, admin }) {
         </button>)}</div>
       </div>;
     })}
-    {edit && <Modal title={edit.name} onClose={() => setEdit(null)} footer={<><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+    {edit && <Modal wide title={edit.name} onClose={() => setEdit(null)} footer={<><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
       <div className="fields">
         <Field label="Price (KES)"><input type="number" value={edit.price} onChange={e => setEdit({ ...edit, price: e.target.value })} /></Field>
         <Field label="Turnaround time"><input value={edit.tat || ''} onChange={e => setEdit({ ...edit, tat: e.target.value })} /></Field>
@@ -166,6 +180,7 @@ function Catalogue({ tests, reload, admin }) {
           <Field label={`Normal high (${edit.unit})`}><input type="number" value={edit.ref_high ?? ''} onChange={e => setEdit({ ...edit, ref_high: e.target.value })} /></Field></>}
       </div>
       <label className="check mt"><input type="checkbox" checked={!!edit.outsourced_only} onChange={e => setEdit({ ...edit, outsourced_only: e.target.checked })} />Always sent to an outside lab</label>
+      <ParamRanges testId={edit.id} />
     </Modal>}
     {adding && <Modal title="Add a test" onClose={() => setAdding(null)} footer={<><button onClick={() => setAdding(null)}>Cancel</button><button className="primary" disabled={!adding.name} onClick={add}>Add test</button></>}>
       <div className="fields">

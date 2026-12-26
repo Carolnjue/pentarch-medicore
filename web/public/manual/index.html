@@ -264,6 +264,8 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
     <tr><td>Practice staff</td><td>shown in the sign-in list</td><td><code>1234</code></td></tr>
     <tr><td>Pentarch super administrator</td><td><code>pentarch</code></td><td><code>2026</code> (change for real installs)</td></tr>
   </tbody></table></div>
+  <h3>Two-step sign-in (strongly advised for administrators)</h3>
+  <p>Settings → My account → <b>Set up two-step sign-in</b>. Scan the QR code with Google Authenticator or Microsoft Authenticator, then type the 6-digit code it shows. From then on you sign in with your PIN <b>and</b> the code showing on your phone, so a PIN seen over your shoulder is not enough. A code works once only. Lost or new phone: an administrator opens Settings → Staff &amp; access → Edit and ticks <b>Reset two-step sign-in</b>.</p>
 </section>
 
 <!-- 5 -->
@@ -383,6 +385,8 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <p>Order the test as “Partner lab”. It shows as <b>Sent out</b>. When the result comes back on paper or by email, open the test and enter it as normal, so it sits in the patient's record.</p>
   <h3>The test menu</h3>
   <figure class="shot wide"><div class="frame"><img src="img/lab_menu.jpg" alt="Lab test menu" loading="lazy"></div><figcaption>62 tests in 8 departments, with prices, sample type, turnaround time and normal ranges. Administrators can edit any test or add new ones.</figcaption></figure>
+  <h3>Panels: FBC, UEC, LFT, lipids, thyroid and urinalysis</h3>
+  <p>For these tests, <b>Enter result</b> opens a table with one line per parameter (for example white cells, haemoglobin and platelets). Each value is checked against the range for the patient's sex. Values outside the range are shaded and marked L or H, and critical values (LL or HH) show a red warning to call the clinician. Urinalysis uses drop-down choices; anything other than the normal answer is marked A. Type a film report or comment in the box under the table. Administrators set the ranges to the facility's own analyser under Laboratory → Test menu → the test → <b>Panel reference ranges</b>; every change is recorded in the audit trail.</p>
 </section>
 
 <!-- 10 -->
@@ -574,6 +578,8 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
     <li>To restore, open <span class="ui">Restore from a backup file</span>, choose the file and type <code>RESTORE</code> to confirm. This replaces what is in MediCore now with the copy in the file, so only do it after a computer failure or on Pentarch's advice.</li></ol>
   <figure class="shot wide"><div class="frame"><img src="img/backup.jpg" alt="Data and backup settings" loading="lazy"></div></figure>
   <div class="note warn"><b class="t">The dashboard reminds you</b><p>If no backup has been made for 7 days, administrators see a reminder on the dashboard until they make one.</p></div>
+  <h3>Backup password</h3>
+  <p>Backups are encrypted. Type a backup password of at least 8 characters twice before <b>Download backup now</b>. Write the password down and keep it apart from the flash drive: without it the file cannot be opened, by a thief or by you. Restoring asks for the same password.</p>
 </section>
 
 <!-- 14 -->
@@ -708,6 +714,13 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
     <li>Change the Pentarch super PIN on this computer.</li>
     <li>Reserve the main computer's IP address in the router; bookmark it on every device.</li>
     <li>Set up the weekly backup (Chapter 13) and do the first one today.</li>
+  </ul>
+  <h3>Protecting patient records</h3>
+  <ul class="check">
+    <li>Settings → Data &amp; backup → <b>Protection on this computer</b> shows a green disk-encryption badge (BitLocker, Device encryption or the <b>Encrypt the records folder</b> button).</li>
+    <li>Same card: <b>Use HTTPS on the LAN</b> switched on, and the certificate installed on every staff phone and tablet.</li>
+    <li>Every administrator has two-step sign-in on (Settings → My account).</li>
+    <li>Reception reads the privacy notice on the registration form and records each patient's choice about sharing.</li>
   </ul>
 </section>
 

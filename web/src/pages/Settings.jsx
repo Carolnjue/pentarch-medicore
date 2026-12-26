@@ -2,6 +2,7 @@ import { LicencePanel } from '../shared/Licence';
 import React, { useContext, useState } from 'react';
 import { api, getSession, getBranchId } from '../api';
 import { ConfigContext, ROLES } from '../App';
+import QRCode from 'qrcode';
 import { useData, Field, Tabs, Badge, act, money, PageHead, Tip, Modal, Icon, toast } from '../ui';
 import { TypeCards, ModuleOptions } from './Onboard';
 
@@ -116,7 +117,7 @@ function Users() {
     <div className="tablewrap"><table className="table">
       <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Branch</th><th>Status</th><th /></tr></thead>
       <tbody>{(users || []).map(u => <tr key={u.id}><td><b>{u.name}</b></td><td>{u.username}</td><td><Badge tone="brand">{ROLES.find(r => r[0] === u.role)?.[1] || u.role}</Badge></td><td>{branchName(u.branch_id)}</td>
-        <td>{u.active ? <Badge tone="good">Active</Badge> : <Badge>Disabled</Badge>}</td><td><button className="sm" onClick={() => setEdit({ ...u })}>Edit</button></td></tr>)}</tbody>
+        <td>{u.active ? <Badge tone="good">Active</Badge> : <Badge>Disabled</Badge>} {u.mfa ? <Badge tone="info">Two-step</Badge> : null}</td><td><button className="sm" onClick={() => setEdit({ ...u })}>Edit</button></td></tr>)}</tbody>
     </table></div>
     {edit && <Modal title={edit.id ? `Edit ${edit.name}` : 'Add staff member'} onClose={() => setEdit(null)} footer={<><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" disabled={!edit.name || (!edit.id && (!edit.username || !edit.pin))} onClick={save}>Save</button></>}>
       <div className="fields">
@@ -127,6 +128,7 @@ function Users() {
         <Field label={edit.id ? 'New PIN (leave blank to keep)' : 'PIN (4–8 digits) *'}><input type="password" inputMode="numeric" value={edit.pin || ''} onChange={e => setEdit({ ...edit, pin: e.target.value.replace(/\D/g, '') })} /></Field>
       </div>
       {edit.id && <label className="check mt"><input type="checkbox" checked={!!edit.active} onChange={e => setEdit({ ...edit, active: e.target.checked ? 1 : 0 })} />Account active (untick when someone leaves)</label>}
+      {edit.id && edit.mfa ? <label className="check mt"><input type="checkbox" checked={!!edit.reset_mfa} onChange={e => setEdit({ ...edit, reset_mfa: e.target.checked })} />Reset two-step sign-in (lost or new phone). They set it up again after signing in.</label> : null}
     </Modal>}
   </div>;
 }
@@ -157,6 +159,33 @@ function Data({ reload }) {
   </div>;
 }
 
+// two-step sign-in with an authenticator app: scan the QR code, enter the code to confirm
+function TwoStep() {
+  const c = useContext(ConfigContext);
+  const [on, setOn] = useState(!!c.user.mfa);
+  const [setup, setSetup] = useState(null);
+  const [qr, setQr] = useState('');
+  const [code, setCode] = useState('');
+  const [pin, setPin] = useState('');
+  const start = async () => { const r = await act(() => api.post('/me/mfa/setup')); setSetup(r); setQr(await QRCode.toDataURL(r.uri, { margin: 1, width: 180 })); };
+  const enable = async () => { await act(() => api.post('/me/mfa/enable', { code }), 'Two-step sign-in is on'); setOn(true); setSetup(null); setCode(''); };
+  const disable = async () => { await act(() => api.post('/me/mfa/disable', { pin }), 'Two-step sign-in switched off'); setOn(false); setPin(''); };
+  return <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
+    <h3>Two-step sign-in</h3>
+    {on ? <><p className="muted small" style={{ margin: 0 }}><Badge tone="good">On</Badge> Signing in needs your PIN and the 6-digit code from your authenticator app.</p>
+      <div className="row"><input type="password" inputMode="numeric" placeholder="Your PIN" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} style={{ maxWidth: 160 }} /><button disabled={pin.length < 4} onClick={disable}>Switch off</button></div></>
+      : !setup ? <><p className="muted small" style={{ margin: 0 }}>Adds a code from Google or Microsoft Authenticator on your phone, so a PIN seen over someone's shoulder is not enough. Strongly advised for administrators.</p>
+        <div><button className="primary" onClick={start}>Set up two-step sign-in</button></div></>
+      : <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        {qr && <img src={qr} alt="QR code for your authenticator app" width="180" height="180" style={{ border: '1px solid var(--line)', borderRadius: 8 }} />}
+        <div className="stack" style={{ flex: 1, minWidth: 220 }}>
+          <p className="small" style={{ margin: 0 }}>1. In your authenticator app, add an account and scan this code. If you cannot scan, type this key: <code style={{ wordBreak: 'break-all' }}>{setup.secret}</code></p>
+          <p className="small" style={{ margin: 0 }}>2. Enter the 6-digit code it shows.</p>
+          <div className="row"><input inputMode="numeric" maxLength={6} placeholder="6 digits" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} style={{ maxWidth: 140, letterSpacing: '.2em' }} /><button className="primary" disabled={code.length !== 6} onClick={enable}>Confirm</button></div>
+        </div></div>}
+  </div>;
+}
+
 function Account() {
   const c = useContext(ConfigContext);
   const [f, setF] = useState({});
@@ -169,6 +198,7 @@ function Account() {
       <Field label="New PIN (4–8 digits)"><input type="password" inputMode="numeric" value={f.new_pin || ''} onChange={e => setF({ ...f, new_pin: e.target.value.replace(/\D/g, '') })} /></Field>
     </div>
     <div><button className="primary" disabled={!f.old_pin || !f.new_pin} onClick={save}>Change PIN</button></div>
+    <TwoStep />
   </div>;
 }
 

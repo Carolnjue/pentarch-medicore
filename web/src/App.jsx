@@ -160,7 +160,17 @@ function Login({ onLogin, cloud }) {
   const [pin, setPin] = useState('');
   const [manual, setManual] = useState(false);
   useEffect(() => { api.get('/login-users').then(setList).catch(() => setList({ users: [] })); }, []);
-  const go = async e => { e.preventDefault(); onLogin(await act(() => api.post('/login', { username: sel ? sel.username : username, pin }))); };
+  const [code, setCode] = useState(null); // null: no second step asked; '': authenticator code needed
+  const go = async e => {
+    e.preventDefault();
+    try { onLogin(await api.post('/login', { username: sel ? sel.username : username, pin, ...(code ? { code } : {}) })); }
+    catch (err) { if (err.data?.code === 'mfa_required') { setCode(''); return; } toast(err.message, true); }
+  };
+  const codeStep = code !== null && <form onSubmit={go} className="stack mt">
+    <label className="f"><span>Code from your authenticator app</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} placeholder="6 digits" style={{ maxWidth: 200, letterSpacing: '.2em' }} /></label>
+    <div className="row"><button className="primary" disabled={code.length !== 6}>Confirm and sign in</button><a href="#" onClick={e => { e.preventDefault(); setCode(null); setPin(''); }}>Start again</a></div>
+    <p className="faint small" style={{ margin: 0 }}>Lost the phone? An administrator can reset two-step sign-in under Settings, Staff & access.</p>
+  </form>;
   const quick = list?.users?.length > 0 && !manual;
   return (
     <div className="setup">
@@ -168,7 +178,7 @@ function Login({ onLogin, cloud }) {
         <img src="/pentarch-logo.png" alt="Pentarch Systems Solutions" style={{ height: 38, width: 'auto', display: 'block', marginBottom: 18 }} />
         <div style={{ marginBottom: 20 }}><h1>{list?.org?.name || 'MediCore'}</h1><span className="muted">{list?.org?.name ? 'Pentarch MediCore · sign in to continue' : 'Sign in to continue'}</span></div>
         <div className="card">
-          {quick ? <>
+          {codeStep ? codeStep : quick ? <>
             <h3>Who is working?</h3>
             <div className="grid g2">{list.users.map(u => <button key={u.id} className={'choice' + (sel?.id === u.id ? ' on' : '')} onClick={() => { setSel(u); setPin(''); }}>
               <b>{u.name}</b><span className="muted small" style={{ textTransform: 'capitalize' }}>{u.role} · {u.username}</span></button>)}</div>

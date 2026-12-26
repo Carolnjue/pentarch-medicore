@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS issued_keys (id INTEGER PRIMARY KEY, lead_id INTEGER,
 CREATE TABLE IF NOT EXISTS licences (
   id INTEGER PRIMARY KEY, org_id INTEGER, plan TEXT, status TEXT, trial_ends TEXT, paid_until TEXT, key TEXT, notes TEXT, updated_at TEXT);
 `);
-for (const [t, c, type] of [['orgs', 'demo', 'INTEGER DEFAULT 0'], ['orgs', 'lead_id', 'INTEGER'], ['orgs', 'agent_id', 'INTEGER']]) {
+for (const [t, c, type] of [['orgs', 'demo', 'INTEGER DEFAULT 0'], ['orgs', 'lead_id', 'INTEGER'], ['orgs', 'agent_id', 'INTEGER'], ['users', 'totp_secret', 'TEXT'], ['users', 'totp_on', 'INTEGER DEFAULT 0'], ['users', 'totp_last', 'INTEGER']]) {
   if (!reg.prepare(`PRAGMA table_info(${t})`).all().some(r => r.name === c)) reg.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
 }
 const R = {
@@ -250,7 +250,26 @@ const ADDED_COLUMNS = [
   ['payments', 'shift_id', 'INTEGER'], ['bills', 'customer_id', 'INTEGER'], ['bills', 'customer_phone', 'TEXT'],
   ['items', 'gtin', 'TEXT'], ['items', 'location', 'TEXT'], ['batches', 'po_id', 'INTEGER'],
   ['suppliers', 'terms_days', 'INTEGER'], ['suppliers', 'contact', 'TEXT'], ['suppliers', 'paybill', 'TEXT'],
+  ['audit', 'prev_hash', 'TEXT'], ['audit', 'hash', 'TEXT'],
+  ['patients', 'consent_share', 'INTEGER'], ['patients', 'consent_at', 'TEXT'], ['patients', 'consent_by', 'TEXT'],
 ];
+// Tamper-evident audit trail: each entry carries the SHA-256 of the previous entry and its own fields, so an entry
+// edited or deleted directly in the database breaks the chain, and /api/audit/verify shows where.
+const auditHash = (prev, r) => crypto.createHash('sha256').update([prev || '', r.user, r.action, r.entity, r.entity_id ?? '', r.created_at].join('|')).digest('hex');
+function auditInsert(d, user, action, entity, entityId, at) {
+  const prev = d.prepare('SELECT hash FROM audit WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1').get()?.hash || null;
+  const r = { user: user ?? '', action: String(action ?? ''), entity: entity ?? '', entity_id: entityId ?? null, created_at: at };
+  return d.prepare('INSERT INTO audit(user,action,entity,entity_id,created_at,prev_hash,hash) VALUES(?,?,?,?,?,?,?)').run(r.user, r.action, r.entity, r.entity_id, r.created_at, prev, auditHash(prev, r));
+}
+function auditVerify(d) {
+  let prev = null, checked = 0, unsealed = 0;
+  for (const r of d.prepare('SELECT * FROM audit ORDER BY id').all()) {
+    if (!r.hash) { if (prev) return { ok: false, broken_at: r.id, checked, reason: 'an entry without a seal after sealing began' }; unsealed++; continue; }
+    if (r.prev_hash !== prev || r.hash !== auditHash(prev, r)) return { ok: false, broken_at: r.id, checked, reason: r.prev_hash !== prev ? 'an entry before this one was removed or changed' : 'this entry was changed' };
+    prev = r.hash; checked++;
+  }
+  return { ok: true, checked, unsealed };
+}
 // ledger money columns stored as integer cents (see migrate v3)
 const MONEY_COLUMNS = {
   bill_lines: ['unit_price', 'amount'], payments: ['amount'], refunds: ['amount'], expenses: ['amount'],
@@ -443,7 +462,7 @@ function nextMrn() {
 }
 
 module.exports = {
-  tokenHash, MONEY_COLUMNS,
+  tokenHash, MONEY_COLUMNS, auditInsert, auditVerify,
   get db() { return db; }, get currentBranch() { return currentBranch; },
   R, hashPin, verifyPin, use, openBranch, all, get, run, tx, now, addDays, dateOnly, iso, today,
   getConfig, setConfig, TYPES, ensureStructure, createBranchDb, clearSample, nextMrn, UPLOAD_DIR, dropBranch, DATA_DIR, SUPPORT_FILE,

@@ -47,9 +47,10 @@ const wrap = fn => (req, res) => {
 const ERROR_LOG = path.join(D.DATA_DIR, 'logs', 'errors.log');
 fs.mkdirSync(path.dirname(ERROR_LOG), { recursive: true });
 const fail = (msg, status = 400) => { const e = new Error(msg); e.status = status; throw e; };
+const res401mfa = () => { const e = new Error('Enter the 6-digit code from your authenticator app'); e.status = 401; e.code = 'mfa_required'; e.items = []; throw e; };
 const res409 = (req, msg, items) => { const e = new Error(msg); e.status = 409; e.code = 'allergy'; e.items = items.map(i => i.name); throw e; };
 function audit(req, action, entity, id) {
-  run('INSERT INTO audit(user,action,entity,entity_id,created_at) VALUES(?,?,?,?,?)', userOf(req), action, entity, id, now());
+  D.auditInsert(D.db, userOf(req), action, entity, id, now());
 }
 const PHONE = /^(\+?254|0)?[17]\d{8}$/;
 const H = {}; // helpers shared with commerce.js
@@ -134,7 +135,7 @@ const LIC = require('./licence')(app, H);
 function profile(u) {
   const branches = u.role === 'superadmin' ? R.all('SELECT * FROM branches ORDER BY org_id, id')
     : u.branch_id ? R.all('SELECT * FROM branches WHERE id=?', u.branch_id) : R.all('SELECT * FROM branches WHERE org_id=? ORDER BY id', u.org_id);
-  return { user: { id: u.id, name: u.name, username: u.username, role: u.role, org_id: u.org_id, branch_id: u.branch_id },
+  return { user: { id: u.id, name: u.name, username: u.username, role: u.role, org_id: u.org_id, branch_id: u.branch_id, mfa: !!u.totp_on },
     org: u.org_id ? R.get('SELECT * FROM orgs WHERE id=?', u.org_id) : null, branches };
 }
 function sessionFor(u) {
@@ -163,12 +164,42 @@ app.post('/api/login', wrap(req => {
   G.check(keys);
   const u = R.get('SELECT * FROM users WHERE username=? AND active=1', name);
   // sign-ins and wrong PINs go into the facility's audit trail, so the owner sees who came in and any guessing
-  const logAuth = (usr, action) => { try { const br = usr.branch_id || R.get('SELECT id FROM branches WHERE org_id=? ORDER BY id LIMIT 1', usr.org_id)?.id; if (br) D.openBranch(br).prepare('INSERT INTO audit(user,action,entity,entity_id,created_at) VALUES(?,?,?,?,?)').run(usr.name, action, 'sign-in', usr.id, now()); } catch {} };
+  const logAuth = (usr, action) => { try { const br = usr.branch_id || R.get('SELECT id FROM branches WHERE org_id=? ORDER BY id LIMIT 1', usr.org_id)?.id; if (br) D.auditInsert(D.openBranch(br), usr.name, action, 'sign-in', usr.id, now()); } catch {} };
   if (!u || !D.verifyPin(u.pin_hash, req.body.pin)) { G.failed(keys); if (u) logAuth(u, `wrong PIN from ${req.ip}`); fail('Wrong username or PIN', 401); }
+  // second step for accounts that switched on an authenticator app (strongly advised for administrators)
+  if (u.totp_on) {
+    if (!req.body.code) return res401mfa();
+    const step = G.totpCheck(u.totp_secret, req.body.code);
+    if (step == null || (u.totp_last && step <= u.totp_last)) { G.failed(keys); logAuth(u, `wrong authenticator code from ${req.ip}`); fail('That authenticator code is wrong or already used. Enter the current 6-digit code.', 401); }
+    R.run('UPDATE users SET totp_last=? WHERE id=?', step, u.id);
+  }
   G.passed(keys);
-  if (u.role !== 'superadmin') logAuth(u, `signed in from ${req.ip}`);
+  if (u.role !== 'superadmin') logAuth(u, `signed in from ${req.ip}${u.totp_on ? ' (two-step)' : ''}`);
   if (G.isLegacy(u.pin_hash)) R.run('UPDATE users SET pin_hash=? WHERE id=?', D.hashPin(String(req.body.pin)), u.id); // upgrade older PIN hashes on sign-in
   return sessionFor(u);
+}));
+// ---------- two-step sign-in (authenticator app) for the signed-in user ----------
+app.post('/api/me/mfa/setup', wrap(req => {
+  if (req.user.totp_on) fail('Two-step sign-in is already on. Switch it off first to set up a new phone.');
+  const secret = G.newSecret();
+  R.run('UPDATE users SET totp_secret=?, totp_on=0 WHERE id=?', secret, req.user.id);
+  const label = encodeURIComponent(`MediCore:${req.user.username}`);
+  return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('Pentarch MediCore')}&algorithm=SHA1&digits=6&period=30` };
+}));
+app.post('/api/me/mfa/enable', wrap(req => {
+  const u = R.get('SELECT * FROM users WHERE id=?', req.user.id);
+  const step = G.totpCheck(u.totp_secret, req.body.code);
+  if (step == null) fail('That code does not match. Check the phone clock is right and enter the code showing now.');
+  R.run('UPDATE users SET totp_on=1, totp_last=? WHERE id=?', step, u.id);
+  audit(req, 'two-step sign-in switched on', 'user', u.id);
+  return { ok: true };
+}));
+app.post('/api/me/mfa/disable', wrap(req => {
+  const u = R.get('SELECT * FROM users WHERE id=?', req.user.id);
+  if (!D.verifyPin(u.pin_hash, req.body.pin)) fail('Enter your PIN to switch two-step sign-in off', 403);
+  R.run('UPDATE users SET totp_on=0, totp_secret=NULL, totp_last=NULL WHERE id=?', u.id);
+  audit(req, 'two-step sign-in switched off', 'user', u.id);
+  return { ok: true };
 }));
 app.post('/api/logout', wrap(req => { R.run('DELETE FROM sessions WHERE token=?', D.tokenHash(req.get('x-token'))); return { ok: true }; }));
 app.get('/api/me', wrap(req => profile(req.user)));
@@ -236,7 +267,7 @@ app.post('/api/org/branches', adminOnly, wrap(req => {
   return { id, ...profile(req.user) };
 }));
 const orgOf = req => req.user.role === 'superadmin' ? (Number(req.query.org) || req.branch?.org_id) : req.user.org_id;
-app.get('/api/org/users', adminOnly, wrap(req => R.all('SELECT id,name,username,role,branch_id,active FROM users WHERE org_id=? ORDER BY id', orgOf(req))));
+app.get('/api/org/users', adminOnly, wrap(req => R.all('SELECT id,name,username,role,branch_id,active,COALESCE(totp_on,0) mfa FROM users WHERE org_id=? ORDER BY id', orgOf(req))));
 app.post('/api/org/users', adminOnly, wrap(req => {
   const b = req.body;
   const username = String(b.username || '').toLowerCase().trim().replace(/\s+/g, '');
@@ -256,6 +287,7 @@ app.put('/api/org/users/:id', adminOnly, wrap(req => {
   if (b.branch_id && !R.get('SELECT id FROM branches WHERE id=? AND org_id=?', b.branch_id, u.org_id)) fail('Choose a branch of this organisation');
   if (u.role === 'admin' && (b.role && b.role !== 'admin' || b.active === 0) && R.get("SELECT COUNT(*) c FROM users WHERE org_id=? AND role='admin' AND active=1", u.org_id).c <= 1) fail('Keep at least one active administrator');
   R.run('UPDATE users SET name=?, role=?, branch_id=?, active=? WHERE id=?', b.name ?? u.name, b.role ?? u.role, b.branch_id === undefined ? u.branch_id : b.branch_id || null, b.active ?? u.active, u.id);
+  if (b.reset_mfa) { R.run('UPDATE users SET totp_on=0, totp_secret=NULL, totp_last=NULL WHERE id=?', u.id); R.run('DELETE FROM sessions WHERE user_id=?', u.id); audit(req, `two-step sign-in reset for ${u.username}`, 'user', u.id); }
   if (b.pin) { if (!/^\d{4,8}$/.test(String(b.pin))) fail('PIN must be 4 to 8 digits'); R.run('UPDATE users SET pin_hash=? WHERE id=?', D.hashPin(String(b.pin)), u.id); R.run('DELETE FROM sessions WHERE user_id=?', u.id); G.passed(['u:' + u.username]); }
   return { ok: true };
 }));
@@ -543,6 +575,12 @@ app.get('/api/patients', wrap(req => {
     WHERE first_name||' '||last_name LIKE ? OR last_name||' '||first_name LIKE ? OR mrn LIKE ? OR phone LIKE ? OR national_id LIKE ? OR sha_number LIKE ?
     ORDER BY last_visit DESC NULLS LAST, p.id DESC LIMIT 300`, q, q, q, q, q, q);
 }));
+// Data Protection Act: the patient's choice about sharing their record beyond this facility (SHA claims, the national
+// Shared Health Record, referrals) is recorded with who took it and when. Care here does not depend on it.
+function setConsent(req, id, yes) {
+  run('UPDATE patients SET consent_share=?, consent_at=?, consent_by=? WHERE id=?', yes ? 1 : 0, now(), userOf(req), id);
+  audit(req, `consent to share records ${yes ? 'given' : 'refused'}`, 'patient', id);
+}
 function validatePatient(b) {
   if (!b.first_name?.trim() || !b.last_name?.trim()) fail('First and last name are required');
   if (!b.dob) fail('Date of birth is required (estimate it if unknown)');
@@ -560,6 +598,7 @@ app.post('/api/patients', wrap(req => {
   const id = run(`INSERT INTO patients(mrn,first_name,last_name,sex,dob,phone,national_id,sha_number,county,allergies,chronic,next_of_kin,created_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, D.nextMrn(), b.first_name.trim(), b.last_name.trim(), b.sex || 'F', b.dob, b.phone, b.national_id, b.sha_number,
     b.county, b.allergies, b.chronic, b.next_of_kin, now()).lastInsertRowid;
+  if (b.consent_share !== undefined) setConsent(req, id, b.consent_share);
   audit(req, 'create', 'patient', id);
   return get('SELECT * FROM patients WHERE id=?', id);
 }));
@@ -568,6 +607,7 @@ app.put('/api/patients/:id', wrap(req => {
   validatePatient(b);
   run(`UPDATE patients SET first_name=?,last_name=?,sex=?,dob=?,phone=?,national_id=?,sha_number=?,county=?,allergies=?,chronic=?,next_of_kin=? WHERE id=?`,
     b.first_name.trim(), b.last_name.trim(), b.sex, b.dob, b.phone, b.national_id, b.sha_number, b.county, b.allergies, b.chronic, b.next_of_kin, req.params.id);
+  if (b.consent_share !== undefined && (b.consent_share ? 1 : 0) !== (get('SELECT consent_share FROM patients WHERE id=?', req.params.id)?.consent_share ?? -1)) setConsent(req, req.params.id, b.consent_share);
   audit(req, 'update', 'patient', req.params.id);
   return get('SELECT * FROM patients WHERE id=?', req.params.id);
 }));
@@ -842,6 +882,19 @@ function labValues(orderId) {
     WHERE v.order_id=? ORDER BY lp.ord`, orderId);
   return rows.length ? rows : undefined;
 }
+// panel parameters of a test, and admin edits of their reference ranges (to match the facility's own analyser)
+app.get('/api/lab/tests/:id/params', wrap(req => all('SELECT * FROM lab_params WHERE test_id=? ORDER BY ord', req.params.id)));
+app.put('/api/lab/params/:id', adminOnly, wrap(req => {
+  const p = get('SELECT * FROM lab_params WHERE id=?', req.params.id);
+  if (!p) fail('Parameter not found', 404);
+  const num = k => req.body[k] === '' || req.body[k] == null ? null : Number(req.body[k]);
+  const v = { ref_low: num('ref_low'), ref_high: num('ref_high'), ref_low_f: num('ref_low_f'), ref_high_f: num('ref_high_f'), crit_low: num('crit_low'), crit_high: num('crit_high') };
+  if (Object.values(v).some(x => x != null && Number.isNaN(x))) fail('Ranges must be numbers');
+  if (v.ref_low != null && v.ref_high != null && v.ref_low > v.ref_high) fail(`${p.name}: the low end of the range is above the high end`);
+  run('UPDATE lab_params SET ref_low=?, ref_high=?, ref_low_f=?, ref_high_f=?, crit_low=?, crit_high=?, unit=? WHERE id=?', v.ref_low, v.ref_high, v.ref_low_f, v.ref_high_f, v.crit_low, v.crit_high, req.body.unit ?? p.unit, p.id);
+  audit(req, `reference range for ${p.name} changed to ${v.ref_low}–${v.ref_high}${v.ref_low_f != null ? ` (female ${v.ref_low_f}–${v.ref_high_f})` : ''}`, 'lab_param', p.id);
+  return { ok: true };
+}));
 app.get('/api/lab/orders/:id/panel', wrap(req => {
   const lo = get('SELECT * FROM lab_orders WHERE id=?', req.params.id);
   if (!lo) fail('Lab order not found', 404);
@@ -1455,6 +1508,7 @@ app.get('/api/reports/stock', wrap(() => {
   };
 }));
 app.get('/api/audit', adminOnly, wrap(() => all('SELECT * FROM audit ORDER BY id DESC LIMIT 300')));
+app.get('/api/audit/verify', adminOnly, wrap(() => D.auditVerify(D.db)));
 
 // ---------- public website API (per branch: ?b=<branch id>) ----------
 function publicBranch(req) {

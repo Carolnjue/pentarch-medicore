@@ -48,4 +48,20 @@ function failed(keys) {
 function passed(keys) { for (const k of keys) if (!k.startsWith('ip:')) fails.delete(k); }
 setInterval(() => { const t = Date.now(); for (const [k, s] of fails) if (t - s.last > WINDOW && s.until < t) fails.delete(k); }, 10 * 60e3).unref();
 
-module.exports = { hashPin, verifyPin, isLegacy, check, failed, passed };
+// Two-step sign-in (TOTP, RFC 6238): 6-digit codes from Google Authenticator, Microsoft Authenticator or similar.
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const newSecret = () => { const b = crypto.randomBytes(20); let bits = '', out = ''; for (const x of b) bits += x.toString(2).padStart(8, '0'); for (let i = 0; i + 5 <= bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)]; return out; };
+const fromB32 = s => { let bits = ''; for (const ch of String(s).toUpperCase().replace(/[^A-Z2-7]/g, '')) bits += B32.indexOf(ch).toString(2).padStart(5, '0'); const out = []; for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(out); };
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', fromB32(secret)).update(msg).digest(), o = h[h.length - 1] & 15;
+  return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0');
+}
+// returns the time step that matched (to stop the same code being used twice), or null; allows one step of clock drift
+function totpCheck(secret, code, now = Date.now()) {
+  const c = String(code || '').replace(/\s/g, ''); if (!/^\d{6}$/.test(c) || !secret) return null;
+  const t = Math.floor(now / 30000);
+  for (const d of [0, -1, 1]) if (crypto.timingSafeEqual(Buffer.from(totpAt(secret, t + d)), Buffer.from(c))) return t + d;
+  return null;
+}
+module.exports = { hashPin, verifyPin, isLegacy, check, failed, passed, newSecret, totpAt, totpCheck };
