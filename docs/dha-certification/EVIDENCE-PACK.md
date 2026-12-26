@@ -63,7 +63,7 @@ This pack maps every requirement we could find in the public texts to the MediCo
 |---|---|---|---|---|
 | 9(1)(a)(i)–(ii) | Unique usernames; strong passwords | Unique usernames enforced; 4–8 digit PINs, scrypt-hashed (`guard.js`) | Partly | Add a "minimum 6-digit PIN" policy option; two-step covers the strength gap |
 | 9(1)(a)(iii) | Limit failed logins | 5 per account, 30 per connection, rising lockout (`guard.js` `failed`) | Met | API Security "locks after 5 wrong PINs" |
-| 9(1)(a)(iv) | Multi-factor authentication | TOTP two-step sign-in, one-time-use codes (`/api/me/mfa/*`) | Met (optional) | R2 Two-step ×6. Make it compulsory for admins at certification |
+| 9(1)(a)(iv) | Multi-factor authentication | TOTP two-step sign-in, one-time-use codes (`/api/me/mfa/*`) | Met (optional) | R2 Two-step ×7. Make it compulsory for admins at certification |
 | 9(1)(b)(ii) | Least privilege | Role checks on every write and clinical read (`index.js` `RULES`); cashier sees no clinical detail | Met | API Security ×14; UI Roles ×3 |
 | 9(1)(b)(iii) | Regular access reviews | Staff list with roles, branch, two-step status; audit of every sign-in | Partly | Add a quarterly "review access" reminder and sign-off record |
 | 9(1)(b)(iv) | Restricted superuser | Pentarch support account with a per-install random PIN, 7-day sessions, audited | Met | API Superadmin |
