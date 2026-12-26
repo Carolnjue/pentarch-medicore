@@ -1,7 +1,7 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, Badge, act, toast, money, fmtDT, fmtDate, Empty, Icon, Tip, todayISO, StatusBadge, escObj, localDay } from '../ui';
+import { useData, Modal, Field, Badge, act, toast, money, fmtDT, fmtDate, Empty, Icon, Tip, todayISO, StatusBadge, escObj, localDay, maskDemo } from '../ui';
 import ProductArt from '../shared/ProductArt';
 import { Barcode, barcodeSvg, printLabelSheet, parseGS1 } from '../shared/barcode';
 
@@ -363,7 +363,7 @@ export function SupplierAccounts() {
     </div>
     <Tip id="supplier-accounts">Deliveries received against a purchase order are added here automatically as invoices, due after the supplier's credit terms. Pay the oldest first to keep good terms with suppliers.</Tip>
     <div className="card" style={{ padding: 0 }}><div className="tablewrap"><table className="table"><thead><tr><th>Supplier</th><th>Terms</th><th className="num">Owed</th><th className="num">Overdue</th><th>Next due</th><th /></tr></thead>
-      <tbody>{(d?.rows || []).map(r => <tr key={r.name}><td><b>{r.name}</b>{r.phone ? <span className="faint small"> · {r.phone}</span> : null}</td><td>{r.terms_days || 30} days</td>
+      <tbody>{(d?.rows || []).map(r => <tr key={r.name}><td><b>{r.name}</b>{r.phone ? <span className="faint small"> · {maskDemo(r.phone)}</span> : null}</td><td>{r.terms_days || 30} days</td>
         <td className="num">{r.owed > 0 ? <b>{money(r.owed)}</b> : '-'}</td><td className="num" style={{ color: r.overdue ? 'var(--bad)' : null }}>{r.overdue ? money(r.overdue) : '-'}</td>
         <td>{r.next_due ? <Badge tone={r.next_due < t ? 'bad' : r.next_due <= localDay(Date.now() + 7 * 864e5) ? 'warn' : ''}>{fmtDate(r.next_due)}</Badge> : '-'}</td>
         <td className="nowrap"><button className="sm" onClick={() => setStmt(r.name)}>Statement</button>{admin && r.owed > 0 && <button className="sm primary" onClick={() => setPay({ supplier: r.name, amount: String(Math.round(r.overdue || r.owed)), method: 'bank', reference: '' })}>Pay</button>}{admin && r.id && <button className="sm" onClick={() => setEdit({ ...r })}>Edit</button>}</td></tr>)}</tbody></table>
@@ -405,7 +405,7 @@ function SupplierStatement({ name, onClose }) {
   };
   return <Modal title={`${name} · statement`} onClose={onClose} wide footer={<>{d && <button onClick={print}><Icon name="print" size={14} />Print statement</button>}<button onClick={onClose}>Close</button></>}>
     {!d ? 'Loading…' : <div className="stack">
-      <div className="row"><span className="muted">{d.supplier.phone || ''}{d.supplier.paybill ? ` · ${d.supplier.paybill}` : ''}</span><b className="right" style={{ fontSize: 20 }}>{d.owed > 0 ? `You owe ${money(d.owed)}` : 'Fully paid'}</b></div>
+      <div className="row"><span className="muted">{maskDemo(d.supplier.phone) || ''}{d.supplier.paybill ? ` · ${d.supplier.paybill}` : ''}</span><b className="right" style={{ fontSize: 20 }}>{d.owed > 0 ? `You owe ${money(d.owed)}` : 'Fully paid'}</b></div>
       <div className="tablewrap"><table className="table small"><thead><tr><th>Date</th><th>Details</th><th>Due</th><th className="num">Invoiced</th><th className="num">Paid</th><th className="num">Balance</th></tr></thead>
         <tbody>{[...d.rows].reverse().map((r, i) => <tr key={i}><td>{fmtDate(r.at)}</td><td>{r.kind === 'invoice' ? <>Invoice <b>{r.ref}</b></> : <>Payment · {r.ref}</>}</td>
           <td>{r.kind === 'invoice' && r.balance_open > 0.5 ? <Badge tone={r.due < todayISO() ? 'bad' : ''}>{fmtDate(r.due)}</Badge> : r.kind === 'invoice' ? <span className="faint">Paid</span> : ''}</td>
@@ -446,7 +446,7 @@ export function Pricing() {
         <button className="primary" disabled={!chosen.length} onClick={apply}>Apply suggested prices ({chosen.length})</button></>}
     </div>
     <div className="card" style={{ padding: 0 }}><div className="tablewrap"><table className="table"><thead><tr>{admin && <th />}<th>Item</th><th className="num">Cost</th><th className="num">Selling now</th><th className="num">Markup now</th><th className="num">Suggested</th><th>Last change</th></tr></thead>
-      <tbody>{rows.slice(0, 300).map(r => <tr key={r.id}>{admin && <td><input type="checkbox" checked={!!sel[r.id]} onChange={e => setSel({ ...sel, [r.id]: e.target.checked })} /></td>}
+      <tbody>{rows.slice(0, 300).map(r => <tr key={r.id}>{admin && <td><label className="tick"><input type="checkbox" aria-label={`Select ${r.name}`} checked={!!sel[r.id]} onChange={e => setSel({ ...sel, [r.id]: e.target.checked })} /></label></td>}
         <td><b>{r.name}</b> <span className="faint small">per {per(r)}</span></td>
         <td className="num">{money(r.pack_size > 1 && !r.sell_loose ? r.pack_cost : r.cost)}</td>
         <td className="num">{money(r.pack_size > 1 && !r.sell_loose ? r.pack_price : r.price)}</td>

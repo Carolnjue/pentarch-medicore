@@ -1,7 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, act, age, fmtDate, Empty, Badge, PageHead, Tip, Icon, localDay } from '../ui';
+import { useData, Modal, Field, act, age, fmtDate, Empty, Badge, PageHead, Tip, Icon, localDay, maskDemo } from '../ui';
 
 const COUNTIES = ['Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Embu', 'Garissa', 'Homa Bay', 'Isiolo', 'Kajiado', 'Kakamega', 'Kericho', 'Kiambu', 'Kilifi', 'Kirinyaga',
   'Kisii', 'Kisumu', 'Kitui', 'Kwale', 'Laikipia', 'Lamu', 'Machakos', 'Makueni', 'Mandera', 'Marsabit', 'Meru', 'Migori', 'Mombasa', 'Murang\'a', 'Nairobi', 'Nakuru', 'Nandi',
@@ -34,7 +34,7 @@ export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
     <Modal title={initial?.id ? 'Edit patient' : 'Register patient'} onClose={onCancel} wide
       footer={<><button onClick={onCancel}>Cancel</button><button className="primary" disabled={!p.first_name || !p.last_name || !p.dob || !p.sex} onClick={save}>{initial?.id ? 'Save changes' : visit ? 'Register and add to queue' : 'Register'}</button></>}>
       {similar.length > 0 && <div className="alert warn small" style={{ marginBottom: 12 }}><b>Already registered?</b> {similar.length === 1 ? 'This looks like' : 'These look like'} an existing patient. Use the record instead of making a second one:
-        <div className="stack" style={{ gap: 4, marginTop: 6 }}>{similar.map(x => <div key={x.id} className="row" style={{ gap: 8 }}><b>{x.first_name} {x.last_name}</b><span className="faint">{x.mrn} · {x.sex} · {age(x.dob)} · {x.phone || 'no phone'}</span>
+        <div className="stack" style={{ gap: 4, marginTop: 6 }}>{similar.map(x => <div key={x.id} className="row" style={{ gap: 8 }}><b>{x.first_name} {x.last_name}</b><span className="faint">{x.mrn} · {x.sex} · {age(x.dob)} · {maskDemo(x.phone) || 'no phone'}</span>
           <button type="button" className="sm right" onClick={async () => { let v = null; if (visit) v = await act(() => api.post('/visits', { patient_id: x.id, complaint })); onSaved(x, v); }}>{visit ? 'Use and add to queue' : 'Use this record'}</button></div>)}</div></div>}
       <div className="fields">
         <Field label="First name *"><input value={p.first_name || ''} onChange={e => set('first_name', e.target.value)} autoFocus /></Field>
@@ -90,7 +90,7 @@ export default function Patients() {
             {(list || []).map(p => <tr key={p.id} className="click" onClick={() => (window.location.hash = '#/patients/' + p.id)}>
               <td><div className="row" style={{ flexWrap: 'nowrap' }}><span className="avatar" style={{ width: 30, height: 30, fontSize: 11.5, background: p.sex === 'F' ? '#fce7f3' : '#e0f2fe', color: p.sex === 'F' ? '#9d174d' : '#075985' }}>{p.first_name[0]}{p.last_name[0]}</span><b>{p.first_name} {p.last_name}</b></div></td>
               <td className="muted">{p.mrn}</td><td>{p.sex === 'F' ? 'Female' : 'Male'} · {age(p.dob)}</td>
-              <td>{p.phone}</td><td className="small">{p.sha_number ? <Badge tone="good">{p.sha_number}</Badge> : <span className="faint">-</span>}</td>
+              <td>{maskDemo(p.phone)}</td><td className="small">{p.sha_number ? <Badge tone="good">{p.sha_number}</Badge> : <span className="faint">-</span>}</td>
               <td><div className="row">{p.allergies && <Badge tone="bad">Allergy</Badge>}{publicChronic(p.chronic) && <Badge tone="info">{publicChronic(p.chronic)}</Badge>}</div></td>
               <td className="small muted">{fmtDate(p.last_visit) || 'Never'}</td></tr>)}
           </tbody>

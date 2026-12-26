@@ -202,8 +202,8 @@ function DetailBody({ k, d, close }) {
   const sum = r => r.reduce((a, b) => a + b.balance, 0);
   return <>
     <div className="kpis">
-      <div className="kpi"><b style={{ color: 'var(--warn)' }}>{money(sum(d.open))}</b><span>Open bills ({d.open.length}) — patients still in the facility</span></div>
-      <div className="kpi"><b style={{ color: 'var(--bad)' }}>{money(sum(d.credit))}</b><span>On credit ({d.credit.length}) — to follow up</span></div>
+      <div className="kpi"><b style={{ color: 'var(--warn)' }}>{money(sum(d.open))}</b><span>Open bills ({d.open.length}): patients still in the facility</span></div>
+      <div className="kpi"><b style={{ color: 'var(--bad)' }}>{money(sum(d.credit))}</b><span>On credit ({d.credit.length}): to follow up</span></div>
     </div>
     {d.rows.length ? <table className="table"><thead><tr><th>Bill</th><th>Patient / customer</th><th>Payer</th><th>Status</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Balance</th></tr></thead><tbody>
       {d.rows.map(b => <tr key={b.id} className="click" onClick={open('#/billing/' + b.id)}><td className="small">#{b.id}<div className="faint">{waited(b.created_at)} ago</div></td><td><b>{b.who}</b></td><td className="small">{b.payer || 'Cash'}</td><td><StatusBadge s={b.status} /></td><td className="num">{money(b.total)}</td><td className="num">{money(b.paid)}</td><td className="num"><b>{money(b.balance)}</b></td></tr>)}

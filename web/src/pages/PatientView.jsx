@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceArea, ReferenceLine, CartesianGrid, Legend } from 'recharts';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Badge, FlagBadge, StatusBadge, Modal, Field, Tabs, act, age, fmtDate, fmtDT, money, Empty } from '../ui';
+import { useData, Badge, FlagBadge, StatusBadge, Modal, Field, Tabs, act, age, fmtDate, fmtDT, money, Empty, maskDemo } from '../ui';
 import { PatientForm } from './Patients';
 import { ReferralForm } from './Referrals';
 
@@ -96,7 +96,7 @@ export default function PatientView({ id }) {
           <a href="#/patients" className="small">← Patients</a>
           <h1 style={{ marginTop: 4 }}>{p.first_name} {p.last_name}</h1>
           <div className="row sub">
-            <span>{p.mrn}</span><span>·</span><span>{p.sex === 'F' ? 'Female' : 'Male'}, {age(p.dob)}</span><span>·</span><span>{p.phone}</span>
+            <span>{p.mrn}</span><span>·</span><span>{p.sex === 'F' ? 'Female' : 'Male'}, {age(p.dob)}</span><span>·</span><span>{maskDemo(p.phone)}</span>
             {p.sha_number ? <Badge tone="good">SHA {p.sha_number} · demo: active</Badge> : <Badge>No SHA number</Badge>}
           </div>
         </div>
@@ -145,7 +145,7 @@ export default function PatientView({ id }) {
               <div className="row"><span className="muted">Outstanding balance</span><b className="right">{money(d.bills.reduce((a, b) => a + (b.status === 'paid' ? 0 : b.balance), 0))}</b></div>
               <div className="row"><span className="muted">County</span><b className="right">{p.county}</b></div>
               <div className="row"><span className="muted">National ID</span><b className="right">{p.national_id || '-'}</b></div>
-              <div className="row"><span className="muted">Next of kin</span><span className="right">{p.next_of_kin}</span></div>
+              <div className="row"><span className="muted">Next of kin</span><span className="right">{maskDemo(p.next_of_kin)}</span></div>
             </div>
           </div>
           <div className="card">

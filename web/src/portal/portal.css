@@ -284,3 +284,4 @@ button.pp-kpi:hover { transform: translateY(-2px); box-shadow: 0 10px 28px -14px
 /* the web address is long on the live server: give it the full row */
 .pp-creds.big > div:first-child { grid-column: 1 / -1; }
 .pp-creds.big > div:first-child b { font-size: 14px; }
+.pp-foot a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 2px; }

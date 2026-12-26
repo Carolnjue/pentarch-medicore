@@ -78,7 +78,7 @@ function Welcome() {
           <p>MediCore runs a facility's counter, stock, patients, lab and money, with or without internet. You introduce it, we install it and support it. You earn on every client.</p>
           <ul className="pp-ticks">
             <li><Icon n="check" s={18} /><span><b>20% of the client's first-year software fees</b>, paid as the client pays</span></li>
-            <li><Icon n="check" s={18} /><span><b>KES 5,000 extra</b> for every Counter Kit (computer, scanner, printer) we install</span></li>
+            <li><Icon n="check" s={18} /><span><b>A fixed bonus</b> for every Counter Kit (computer, scanner, printer) we install, shown in the portal once you are approved</span></li>
             <li><Icon n="check" s={18} /><span>Give any client a <b>free 30-day online demo</b> from your phone in one minute</span></li>
             <li><Icon n="check" s={18} /><span>Record clients and visits even with no network. The app sends them when you are back online.</span></li>
           </ul>

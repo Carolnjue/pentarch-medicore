@@ -17,6 +17,8 @@ export const ageYears = dob => dob ? (Date.now() - new Date(dob)) / (365.25 * 86
 // calendar day on this device (East Africa Time), never UTC: just after midnight UTC is still yesterday
 export const localDay = (d = new Date()) => { d = new Date(d); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const todayISO = () => localDay();
+// demo and sample records use 0700 000 xxx; on screen they show as 07•• ••• xxx so no real-looking number appears
+export const maskDemo = t => t == null ? t : String(t).replace(/\b0700\s?000\s?(\d{3})\b/g, '07•• ••• $1');
 const plural = (w, n) => n === 1 ? w : /(x|s|ch|sh)$/.test(w) ? w + 'es' : w + 's';
 // stock in base units shown as packs + loose units, e.g. "12 boxes + 40 tabs"
 export function fmtQty(it, q) {
@@ -204,7 +206,7 @@ export function PatientPicker({ onPick, placeholder = 'Search patient by name, p
       <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={keys} placeholder={placeholder} autoFocus aria-label="Find patient" />
       {q.length >= 2 && <div className="dropdown">
         {list.map((p, i) => <button type="button" key={p.id} className={'dd-item' + (i === hi ? ' hi' : '')} onMouseEnter={() => setHi(i)} onClick={() => pick(p)}>
-          <b>{p.first_name} {p.last_name}</b> <span className="faint small">{p.mrn} · {p.sex} · {age(p.dob)} · {p.phone}</span>
+          <b>{p.first_name} {p.last_name}</b> <span className="faint small">{p.mrn} · {p.sex} · {age(p.dob)} · {maskDemo(p.phone)}</span>
         </button>)}
         {!list.length && <div className="dd-item faint">No match. Register the patient first.</div>}
       </div>}

@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, Tabs, StatusBadge, Badge, act, money, fmtDate, fmtDT, fmtQty, Empty, todayISO, PageHead, Tip, Icon, Stat, takeTab, downloadCSV, escObj, localDay } from '../ui';
+import { useData, Modal, Field, Tabs, StatusBadge, Badge, act, money, fmtDate, fmtDT, fmtQty, Empty, todayISO, PageHead, Tip, Icon, Stat, takeTab, downloadCSV, escObj, localDay, maskDemo } from '../ui';
 import { PayPanel, Receipt } from './Billing';
 import ProductArt from '../shared/ProductArt';
 import { ShiftBar, CustomerPicker, RefundDialog } from './Cash';
@@ -54,7 +54,7 @@ function Dispense({ queue, reload }) {
     <div className="cardhead"><h3>#{g.queue_no || '-'} {g.pname}</h3><span className="faint small">{g.mrn}</span>{g.inpatient && <Badge tone="info">Inpatient</Badge>}{g.allergies && <Badge tone="bad">Allergy: {g.allergies}</Badge>}
       <a className="right small" href={'#/visit/' + g.visit_id}>Open visit →</a></div>
     <div className="stack" style={{ gap: 8 }}>{g.items.map(i => <div key={i.id} className="row" style={{ flexWrap: 'nowrap', padding: 8, border: '1px solid var(--line)', borderRadius: 12 }}>
-      <input type="checkbox" checked={sel[i.id] !== false && i.stock >= i.qty} disabled={i.stock < i.qty} onChange={e => setSel({ ...sel, [i.id]: e.target.checked })} />
+      <label className="tick"><input type="checkbox" aria-label={`Dispense ${i.name}`} checked={sel[i.id] !== false && i.stock >= i.qty} disabled={i.stock < i.qty} onChange={e => setSel({ ...sel, [i.id]: e.target.checked })} /></label>
       <ProductArt item={i} size={52} rounded={10} />
       <div style={{ flex: 1 }}><b>{i.name}</b> {i.controlled ? <Badge tone="bad">Controlled</Badge> : null}<div className="small muted">{i.dose} · {i.frequency} · {i.days} days · by {i.prescriber}</div></div>
       <div style={{ textAlign: 'right' }}><b>Give {i.qty_text}</b><div className="small">{i.stock < i.qty ? <Badge tone="bad">Only {i.stock_text}</Badge> : <span className="faint">{i.stock_text} in stock</span>}</div></div>
@@ -160,6 +160,7 @@ function POS() {
         <button onClick={() => setRefund(true)} title="Return an item and refund"><Icon name="undo" size={15} />Return</button>
       </div>
       <div className="row chiprow" style={{ gap: 5 }}>{cats.map(x => <button key={x} className={'sm' + (cat === x ? ' primary' : '')} onClick={() => setCat(x)}>{x}</button>)}</div>
+      <select className="chips-select" aria-label="Category" value={cat} onChange={e => setCat(e.target.value)}>{cats.map(x => <option key={x}>{x}</option>)}</select>
       <div className="pgrid">{results.map(i => <button key={i.id} type="button" className={'pcard' + (i.stock <= 0 ? ' out' : '')} disabled={i.stock <= 0} onClick={() => add(i)}>
         <div className="art"><ProductArt item={i} size={110} /></div>
         <span className="nm">{i.name}</span>
@@ -235,6 +236,7 @@ function Inventory() {
     {filter !== 'all' && <div className="tip"><Icon name="info" size={16} /><div>Showing <b>{{ low: 'items below reorder level', out: 'out-of-stock items', expiry: 'items expiring within 90 days or with expired batches' }[filter]}</b> ({list.length}). <a href="#" onClick={e => { e.preventDefault(); setFilter('all'); }}>Show all stock</a></div></div>}
     {valueOpen && <StockValue items={all} onClose={() => setValueOpen(false)} />}
     <div className="row chiprow" style={{ gap: 5 }}>{cats.map(x => <button key={x} className={'sm' + (cat === x ? ' primary' : '')} onClick={() => setCat(x)}>{x}</button>)}</div>
+      <select className="chips-select" aria-label="Category" value={cat} onChange={e => setCat(e.target.value)}>{cats.map(x => <option key={x}>{x}</option>)}</select>
     {view === 'grid' ? <div className="pgrid">{list.map(i => <button key={i.id} type="button" className={'pcard' + (i.stock <= 0 ? ' out' : '')} onClick={() => setOpen(i.id)}>
       <div className="art"><ProductArt item={i} size={110} /></div>
       <span className="nm">{i.name}</span>
@@ -387,7 +389,7 @@ function WebOrders({ orders, reload }) {
   return <div className="stack">
     <Tip id="weborders">Orders from your website land here. Prescription items wait for a pharmacist to approve the prescription. Then send the customer an M-Pesa prompt and fulfil the order.</Tip>
     {orders.map(o => <div key={o.id} className="card">
-      <div className="cardhead"><h3>WEB-{o.id} · {o.name}</h3><span className="muted small">{o.phone} · {fmtDT(o.created_at)} · {o.delivery === 'delivery' ? 'Delivery' : 'Pick-up'}</span><span className="right"><StatusBadge s={o.status} /></span></div>
+      <div className="cardhead"><h3>WEB-{o.id} · {o.name}</h3><span className="muted small">{maskDemo(o.phone)} · {fmtDT(o.created_at)} · {o.delivery === 'delivery' ? 'Delivery' : 'Pick-up'}</span><span className="right"><StatusBadge s={o.status} /></span></div>
       <table className="table small"><tbody>{o.items.map((l, i) => <tr key={i}><td>{l.name} {l.rx_only && <Badge tone="warn">Rx</Badge>}</td><td>{l.qty} {pl(l.unit || 'pc', l.qty)}</td><td className="num">{money(l.qty * l.price)}</td></tr>)}
         <tr><td><b>Total</b></td><td /><td className="num"><b>{money(o.total)}</b></td></tr></tbody></table>
       {o.prescription_note && <div className="alert warn small mt"><b>Prescription details from customer:</b> {o.prescription_note}</div>}

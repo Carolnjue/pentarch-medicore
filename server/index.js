@@ -705,7 +705,7 @@ app.put('/api/visits/:id/status', wrap(req => {
   if (!['waiting_triage', 'waiting_doctor', 'in_lab', 'pharmacy', 'billing', 'closed'].includes(st)) fail('Unknown status');
   if (st === 'closed') {
     const b = get('SELECT * FROM bills WHERE visit_id=? ORDER BY id DESC LIMIT 1', req.params.id);
-    if (b && billTotals(b.id).balance > 0.01) fail('This visit has an unpaid balance. Check out at the cashier first.');
+    if (b && billTotals(b.id).balance > 0.01) fail('This visit has an unpaid balance. Settle it at the cashier first.');
   }
   run("UPDATE visits SET status=?, closed_at=CASE WHEN ?='closed' THEN ? ELSE closed_at END WHERE id=?", st, st, now(), req.params.id);
   audit(req, 'status:' + st, 'visit', req.params.id);

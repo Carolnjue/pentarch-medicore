@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, Badge, act, toast, money, fmtDT, fmtDate, fmtTime, Empty, Icon, Tip, todayISO, Stat, downloadCSV, escObj, localDay } from '../ui';
+import { useData, Modal, Field, Badge, act, toast, money, fmtDT, fmtDate, fmtTime, Empty, Icon, Tip, todayISO, Stat, downloadCSV, escObj, localDay, maskDemo } from '../ui';
 import { askSupervisor } from '../shared/askPin';
 
 const METHOD = { cash: 'Cash', mpesa: 'M-Pesa', card: 'Card', sha: 'SHA', insurance: 'Insurance', bank: 'Bank', credit: 'Credit' };
@@ -215,7 +215,7 @@ export function Customers() {
       <button className="primary right" onClick={() => setF({ name: '', phone: '', credit_limit: 0 })}><Icon name="plus" size={15} />New customer</button></div>
     <Tip id="customers">Regular customers earn 1 point per KES 100. Give trusted customers or companies a credit limit so they can buy now and pay at month end; what they owe shows under Credit / debtors.</Tip>
     <div className="tablewrap"><table className="table"><thead><tr><th>Customer</th><th>Phone</th><th className="num">Points</th><th className="num">Spent</th><th className="num">Credit limit</th><th className="num">Owes</th><th /></tr></thead>
-      <tbody>{(rows || []).map(r => <tr key={r.id}><td><b>{r.name}</b></td><td>{r.phone}</td><td className="num">{Math.round(r.points)}</td><td className="num">{money(r.spent)}</td><td className="num">{r.credit_limit ? money(r.credit_limit) : '-'}</td>
+      <tbody>{(rows || []).map(r => <tr key={r.id}><td><b>{r.name}</b></td><td>{maskDemo(r.phone)}</td><td className="num">{Math.round(r.points)}</td><td className="num">{money(r.spent)}</td><td className="num">{r.credit_limit ? money(r.credit_limit) : '-'}</td>
         <td className="num">{r.owed > 0 ? <b style={{ color: 'var(--bad)' }}>{money(r.owed)}</b> : '-'}</td><td className="nowrap"><button className="sm" onClick={() => setStmt(r.id)}>{r.owed > 0 ? 'Statement · pay' : 'Statement'}</button>{c.user.role === 'admin' && <button className="sm" onClick={() => setEdit({ ...r })}>Edit</button>}</td></tr>)}</tbody></table>
       {rows && !rows.length && <Empty icon="patients">No customers yet.</Empty>}</div>
     {f && <Modal title="New customer" onClose={() => setF(null)} footer={<><button onClick={() => setF(null)}>Cancel</button><button className="primary" onClick={async () => { await act(() => api.post('/customers', f), 'Customer added'); setF(null); reload(); }}>Save</button></>}>
@@ -269,7 +269,7 @@ function Statement({ id, onClose }) {
   };
   return <Modal title={`${d.customer.name} · account`} onClose={onClose} wide footer={<><button onClick={print}><Icon name="print" size={15} />Print statement</button><button onClick={onClose}>Close</button></>}>
     <div className="stack">
-      <div className="row"><span className="muted">{d.customer.phone}{d.customer.credit_limit ? ` · credit limit ${money(d.customer.credit_limit)}` : ''}</span><b className="right" style={{ fontSize: 20, color: d.owed > 0 ? 'var(--bad)' : null }}>{d.owed > 0 ? `Owes ${money(d.owed)}` : 'Nothing owed'}</b></div>
+      <div className="row"><span className="muted">{maskDemo(d.customer.phone)}{d.customer.credit_limit ? ` · credit limit ${money(d.customer.credit_limit)}` : ''}</span><b className="right" style={{ fontSize: 20, color: d.owed > 0 ? 'var(--bad)' : null }}>{d.owed > 0 ? `Owes ${money(d.owed)}` : 'Nothing owed'}</b></div>
       {d.owed > 0 && <div className="card stack" style={{ background: 'var(--paper, #f8fafc)' }}>
         <b>Receive a payment</b>
         <div className="row">
@@ -333,8 +333,8 @@ export function Claims() {
       {!canBatch && <span className="faint small right">Tick claims with the same status to act on them together</span>}
       <button className="sm" onClick={() => setSel({})}>Clear</button>
     </div>}
-    <div className="card" style={{ padding: 0 }}><div className="tablewrap"><table className="table"><thead><tr><th style={{ width: 30 }}><input type="checkbox" aria-label="Tick all shown" checked={rows.length > 0 && rows.every(r => sel[r.payment_id])} onChange={e => setSel(e.target.checked ? Object.fromEntries(rows.filter(r => r.outstanding > 0).map(r => [r.payment_id, true])) : {})} /></th><th>Date</th><th>Patient</th><th>Diagnosis</th><th>Payer</th><th>Claim no.</th><th className="num">Amount</th><th className="num">Age</th><th>Status</th><th /></tr></thead>
-      <tbody>{rows.map(r => <tr key={r.payment_id}><td>{r.outstanding > 0 && <input type="checkbox" aria-label={`Tick claim ${r.receipt_no}`} checked={!!sel[r.payment_id]} onChange={e => setSel({ ...sel, [r.payment_id]: e.target.checked })} />}</td><td className="nowrap">{fmtDate(r.created_at)}<div className="faint small">{r.receipt_no}</div></td><td><b>{r.patient}</b><div className="faint small">{r.mrn}{r.member_no ? ' · ' + r.member_no : ''}</div>{r.problems?.map(x => <Badge key={x} tone="bad">{x}</Badge>)}</td>
+    <div className="card" style={{ padding: 0 }}><div className="tablewrap"><table className="table"><thead><tr><th style={{ width: 30 }}><label className="tick"><input type="checkbox" aria-label="Tick all shown" checked={rows.length > 0 && rows.every(r => sel[r.payment_id])} onChange={e => setSel(e.target.checked ? Object.fromEntries(rows.filter(r => r.outstanding > 0).map(r => [r.payment_id, true])) : {})} /></label></th><th>Date</th><th>Patient</th><th>Diagnosis</th><th>Payer</th><th>Claim no.</th><th className="num">Amount</th><th className="num">Age</th><th>Status</th><th /></tr></thead>
+      <tbody>{rows.map(r => <tr key={r.payment_id}><td>{r.outstanding > 0 && <label className="tick"><input type="checkbox" aria-label={`Tick claim ${r.receipt_no}`} checked={!!sel[r.payment_id]} onChange={e => setSel({ ...sel, [r.payment_id]: e.target.checked })} /></label>}</td><td className="nowrap">{fmtDate(r.created_at)}<div className="faint small">{r.receipt_no}</div></td><td><b>{r.patient}</b><div className="faint small">{r.mrn}{r.member_no ? ' · ' + r.member_no : ''}</div>{r.problems?.map(x => <Badge key={x} tone="bad">{x}</Badge>)}</td>
         <td className="small">{r.diagnosis || '-'}{r.dx_code ? <div className="faint mono">{r.dx_code}</div> : null}</td>
         <td>{r.payer === 'sha' ? 'SHA' : 'Insurance'}{r.scheme ? <div className="faint small">{r.scheme}</div> : null}</td><td className="small">{r.claim_no || '-'}</td>
         <td className="num nowrap">{money(r.amount)}{r.status === 'part-paid' ? <div className="faint small">paid {money(r.paid_amount)}</div> : null}</td><td className="num nowrap" style={{ color: r.outstanding > 0 && r.age > 60 ? 'var(--bad)' : r.outstanding > 0 && r.age > 30 ? 'var(--warn)' : null, fontWeight: r.outstanding > 0 && r.age > 30 ? 700 : 400 }}>{r.age} d</td>

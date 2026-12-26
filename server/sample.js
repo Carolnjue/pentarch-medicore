@@ -95,7 +95,8 @@ function seedSample(D, cfg) {
     ['Brian', 'Omondi', 'M', '2014-10-22', 'Homa Bay', '', ''],
   ];
   const ids = [];
-  const phone = i => ['0712', '0722', '0733', '0745', '0791', '0702', '0110', '0723', '0718', '0727', '0700', '0115', '0768', '0796'][i % 14] + String(482913 + i * 73157).slice(-6);
+  // demo numbers only: 0700 000 xxx, stable per person, shown masked as 07•• ••• xxx so no real phone appears in a demo
+  const phone = i => '0700000' + String(100 + (i * 37) % 900).padStart(3, '0');
   const addPatient = (p, i) => {
     const adult = new Date(p[3]).getFullYear() < 2008;
     return run(`INSERT INTO patients(mrn,first_name,last_name,sex,dob,phone,national_id,sha_number,county,allergies,chronic,next_of_kin,sample,created_at)
@@ -381,18 +382,18 @@ function seedSample(D, cfg) {
   const ap = (pid, name, ph, service, day, time, source) => run('INSERT INTO appointments(patient_id,name,phone,service,date,time,source,status,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
     pid, name, ph, service, addDays(now(), day), time, source, 'booked', source === 'web' ? 'Booked via website' : '', daysAgo(3));
   ap(ids[0], 'Wanjiku Kamau', phone(0), 'Hypertension review', 0, '11:00', 'desk');
-  ap(null, 'Daniel Kiptoo', '0798765432', cfg.maternity ? 'Antenatal clinic visit' : 'Lab test: Random blood sugar', 1, '09:30', 'web');
+  ap(null, 'Daniel Kiptoo', '0700000911', cfg.maternity ? 'Antenatal clinic visit' : 'Lab test: Random blood sugar', 1, '09:30', 'web');
   ap(ids[1], 'Otieno Ochieng', phone(1), 'Diabetes review', 3, '10:00', 'desk');
-  ap(null, 'Lucy Wangari', '0711456789', 'Outpatient consultation', 2, '14:30', 'web');
+  ap(null, 'Lucy Wangari', '0700000912', 'Outpatient consultation', 2, '14:30', 'web');
   const wo = (name, ph, lines, status, note) => {
     const items = lines.map(([code, qty]) => { const it = item(code); return { id: it.id, name: it.name, qty, price: it.price, rx_only: !!it.rx_only, unit: it.unit }; });
     run('INSERT INTO web_orders(name,phone,items,total_c,delivery,prescription_note,status,created_at) VALUES(?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)',
       name, ph, JSON.stringify(items), items.reduce((a, l) => a + l.qty * l.price, 0), 'pickup', note, status, daysAgo(0, 7));
   };
-  wo('Esther Muthoni', '0711222333', [['VITC', 30], ['ORS', 5], ['THERM', 1]], 'new', '');
-  wo('Peter Gachanja', '0722888999', [['AMX500', 15], ['PCM500', 18]], 'awaiting_review', 'Dr. Njoroge, Mama Lucy Hospital, Rx 18832, 29 Oct');
+  wo('Esther Muthoni', '0700000913', [['VITC', 30], ['ORS', 5], ['THERM', 1]], 'new', '');
+  wo('Peter Gachanja', '0700000914', [['AMX500', 15], ['PCM500', 18]], 'awaiting_review', 'Dr. Njoroge, Mama Lucy Hospital, Rx 18832, 29 Oct');
   // ---------- back office: customers, expenses, a closed shift, a purchase order ----------
-  for (const [n, ph, lim, pts] of [['Grace Wambui', '0712009988', 5000, 34], ['Kamau Hardware staff (account)', '0733445566', 20000, 120], ['Mama Zawadi', '0701112233', 0, 12]])
+  for (const [n, ph, lim, pts] of [['Grace Wambui', '0700000915', 5000, 34], ['Kamau Hardware staff (account)', '0700000916', 20000, 120], ['Mama Zawadi', '0700000917', 0, 12]])
     run('INSERT INTO customers(name,phone,credit_limit,points,created_at) VALUES(?,?,?,?,?)', n, ph, lim, pts, daysAgo(60));
   // regular customers: link some past counter sales to them so points match what they spent (1 point per KES 100)
   for (const c of all('SELECT * FROM customers')) {
@@ -404,7 +405,7 @@ function seedSample(D, cfg) {
   }
   // account customers with something owing, and one part payment, so the statement has a story
   {
-    const kamau = get("SELECT id FROM customers WHERE phone='0733445566'").id, grace = get("SELECT id FROM customers WHERE phone='0712009988'").id;
+    const kamau = get("SELECT id FROM customers WHERE phone='0700000916'").id, grace = get("SELECT id FROM customers WHERE phone='0700000915'").id;
     const otcItems = all("SELECT * FROM items WHERE rx_only=0 AND category='drug' AND price>=50 LIMIT 40");
     const credit = (cid, name, d, lines, paid) => {
       const at = daysAgo(d, 11);
@@ -422,7 +423,7 @@ function seedSample(D, cfg) {
   }
   // suppliers on credit terms: some invoices paid, some due, one overdue
   {
-    const sups = [['Dawa Ltd', 30, '0722 100 200'], ['Harleys Ltd', 30, '0733 200 300'], ['Surgipharm Ltd', 45, '0711 300 400'], ['Laborex Kenya', 30, '0720 400 500']];
+    const sups = [['Dawa Ltd', 30, '0700000921'], ['Harleys Ltd', 30, '0700000922'], ['Surgipharm Ltd', 45, '0700000923'], ['Laborex Kenya', 30, '0700000924']];
     for (const [n, t, ph] of sups) { if (!get('SELECT id FROM suppliers WHERE name=?', n)) run('INSERT INTO suppliers(name,phone,terms_days) VALUES(?,?,?)', n, ph, t); else run('UPDATE suppliers SET terms_days=?, phone=COALESCE(phone,?) WHERE name=?', t, ph, n); }
     const inv = (sup, no, d, terms, amt, paid) => {
       const date = addDays(now(), -d).slice(0, 10), due = addDays(now(), terms - d).slice(0, 10);

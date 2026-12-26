@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../api';
-import { useData, Modal, Field, Tabs, StatusBadge, Badge, act, fmtDT, Empty, PatientPicker, escObj } from '../ui';
+import { useData, Modal, Field, Tabs, StatusBadge, Badge, act, fmtDT, Empty, PatientPicker, escObj, maskDemo } from '../ui';
 
 const FACILITIES = ['Kenyatta National Hospital', 'Mama Lucy Kibaki Hospital', 'Mbagathi County Hospital', 'Pumwani Maternity Hospital', 'Nairobi Women\'s Hospital', 'Aga Khan University Hospital', 'Lancet Kenya', 'Plaza Imaging Centre'];
 
@@ -30,7 +30,7 @@ function printReferral(r, p) {
   const w = window.open('', '_blank', 'width=700,height=800');
   w.document.write(`<html><head><title>Referral</title></head><body style="font-family:system-ui;padding:24px;max-width:640px">
     <h2>Referral note</h2><p><b>To:</b> ${r.facility}<br/><b>Urgency:</b> ${r.urgency}<br/><b>Date:</b> ${new Date(r.created_at).toLocaleString('en-KE')}</p>
-    <p><b>Patient:</b> ${p.first_name} ${p.last_name} (${p.mrn}) · ${p.sex} · DOB ${p.dob || ''} · ${p.phone || ''}</p>
+    <p><b>Patient:</b> ${p.first_name} ${p.last_name} (${p.mrn}) · ${p.sex} · DOB ${p.dob || ''} · ${maskDemo(p.phone || '')}</p>
     <p><b>Reason for referral:</b> ${r.reason}</p><p><b>Clinical summary:</b><br/>${(r.summary || '').replace(/\n/g, '<br/>')}</p>
     <p style="margin-top:40px">Referring clinician: ${r.by_user} &nbsp; Signature: ____________</p><script>print()</script></body></html>`);
   w.document.close();

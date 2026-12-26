@@ -117,7 +117,7 @@ button.primary:hover { background: var(--brand-ink); }
 button.danger { color: var(--bad); border-color: #fca5a5; }
 button.danger.solid { background: var(--bad); color: white; border-color: var(--bad); }
 button.ghost { border-color: transparent; background: transparent; box-shadow: none; }
-button.sm { padding: 5px 10px; font-size: 12.5px; border-radius: 8px; }
+button.sm { padding: 5px 11px; font-size: 12.5px; border-radius: 8px; }
 button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .seg { display: inline-flex; border: 1px solid #d3dae5; border-radius: 10px; padding: 3px; gap: 2px; background: #f8fafc; }
 .seg button { border: none; padding: 6px 12px; border-radius: 8px; background: transparent; box-shadow: none; font-size: 13px; }
@@ -336,7 +336,7 @@ kbd { font-family: var(--mono); background: var(--bg); border: 1px solid var(--l
 }
 
 /* phones: product category chips scroll sideways instead of filling the screen */
-@media (max-width: 760px) { .chiprow { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; } .chiprow > button { flex: none; } }
+
 
 /* wide sheets (MOH day grids) only where they fit; phones get a note instead of sideways scrolling */
 .phoneonly { display: none; }
@@ -362,3 +362,24 @@ kbd { font-family: var(--mono); background: var(--bg); border: 1px solid var(--l
 .panelentry tr.abn td, .panelvals tr.abn td { background: var(--bad-bg); }
 .panelvals { margin: 0; min-width: 260px; }
 .nowrap { white-space: nowrap; }
+
+/* ---------- touch and pointer targets: nothing smaller than 34 px to hit (phone, tablet and laptop alike) ---------- */
+button, .btn, .seg button, .tabs button { min-height: 34px; }
+button.sm, .btn.sm { min-height: 34px; }
+button.ghost, .menu-btn { min-width: 34px; min-height: 34px; justify-content: center; }
+.check { min-height: 34px; }
+input[type=checkbox], input[type=radio] { width: 18px; height: 18px; flex: none; }
+label.tick { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; cursor: pointer; margin: -8px 0; }
+/* action links (not links inside a sentence or table text) get the same height as a button */
+:where(.page, .side, .modal) a:where(:not(p a, td a, li a, .tip a, .faint a, .muted a, small a, .dd-item, .ticket)) { display: inline-flex; align-items: center; min-height: 34px; min-width: 34px; }
+/* phones: queue board columns stack; long rows wrap; category chips become a drop-down */
+.chips-select { display: none; }
+@media (max-width: 760px) {
+  .board { grid-template-columns: minmax(0, 1fr) !important; overflow-x: visible; }
+  .row { flex-wrap: wrap; }
+  .seg { flex-wrap: wrap; max-width: 100%; }
+  .fields { grid-template-columns: minmax(0, 1fr); }
+  .fields > * { grid-column: auto !important; }
+  .chiprow { display: none !important; }
+  .chips-select { display: block; }
+}
