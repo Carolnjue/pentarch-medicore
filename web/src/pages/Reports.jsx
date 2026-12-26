@@ -96,18 +96,26 @@ function Stock() {
 function Moh705() {
   const c = useContext(ConfigContext);
   const [month, setMonth] = useState(todayISO().slice(0, 7));
+  const [sheet, setSheet] = useState('summary');
   const [d] = useData('/reports/moh705?month=' + month, [month]);
   if (!d) return null;
-  const tot = d.rows.reduce((a, r) => ({ u: a.u + r.under5, o: a.o + r.over5 }), { u: 0, o: 0 });
+  const tot = d.lines.reduce((a, r) => ({ u: a.u + r.under5, o: a.o + r.over5 }), { u: 0, o: 0 });
+  const days = Array.from({ length: d.days }, (_, i) => i + 1);
+  const exportDaily = key => csv(`MOH705${key === 'days_u5' ? 'A' : 'B'}_${month}.csv`, d.lines.map(r => ({ disease: r.line, ...Object.fromEntries(days.map(n => [String(n), r[key][n] || 0])), total: key === 'days_u5' ? r.under5 : r.over5 })));
   return <div className="card">
-    <div className="cardhead"><div><h3>MOH 705A / 705B · Outpatient morbidity summary</h3><p className="faint small">{c.facility_name} · KMHFR {c.kmhfr} · {month}</p></div>
+    <div className="cardhead"><div><h3>MOH 705A / 705B · Outpatient morbidity summary</h3><p className="faint small">{c.facility_name} · KMHFR {c.kmhfr || 'not set'} · {month} · new cases, one final diagnosis per visit</p></div>
       <div className="right row noprint"><input type="month" aria-label="Month" value={month} onChange={e => setMonth(e.target.value)} style={{ width: 170 }} />
-        <button className="sm" onClick={() => csv(`MOH705_${month}.csv`, d.rows.map(r => ({ diagnosis: r.diagnosis, moh705a_under5: r.under5, moh705b_5_and_over: r.over5 })))}>Export for KHIS</button></div></div>
-    <table className="table"><thead><tr><th>Diagnosis (new cases)</th><th className="num">705A: under 5</th><th className="num">705B: 5 and over</th><th className="num">Total</th></tr></thead>
-      <tbody>{d.rows.map(r => <tr key={r.diagnosis}><td>{r.diagnosis}</td><td className="num">{r.under5}</td><td className="num">{r.over5}</td><td className="num"><b>{r.under5 + r.over5}</b></td></tr>)}
-        <tr><td><b>Total</b></td><td className="num"><b>{tot.u}</b></td><td className="num"><b>{tot.o}</b></td><td className="num"><b>{tot.u + tot.o}</b></td></tr></tbody></table>
+        <button className="sm" onClick={() => exportDaily('days_u5')}>705A CSV (daily)</button><button className="sm" onClick={() => exportDaily('days_o5')}>705B CSV (daily)</button></div></div>
+    <Tabs value={sheet} onChange={setSheet} tabs={[['summary', 'MOH 705 lines'], ['705a', '705A by day'], ['705b', '705B by day'], ['dx', 'Diagnoses as written']]} />
+    {sheet === 'summary' && <table className="table"><thead><tr><th>MOH 705 line</th><th className="num">705A: under 5</th><th className="num">705B: 5 and over</th><th className="num">Total</th></tr></thead>
+      <tbody>{d.lines.map(r => <tr key={r.line} className={r.under5 + r.over5 ? '' : 'faint'}><td>{r.line}</td><td className="num">{r.under5}</td><td className="num">{r.over5}</td><td className="num"><b>{r.under5 + r.over5}</b></td></tr>)}
+        <tr><td><b>Total</b></td><td className="num"><b>{tot.u}</b></td><td className="num"><b>{tot.o}</b></td><td className="num"><b>{tot.u + tot.o}</b></td></tr></tbody></table>}
+    {(sheet === '705a' || sheet === '705b') && <><p className="phoneonly faint small">The day-by-day sheet has 31 columns. Open it on a computer or tablet, or use the CSV buttons.</p><div className="wideonly"><table className="table small daygrid"><thead><tr><th>Disease</th>{days.map(n => <th key={n} className="num">{n}</th>)}<th className="num">Total</th></tr></thead>
+      <tbody>{d.lines.map(r => { const k = sheet === '705a' ? 'days_u5' : 'days_o5'; return <tr key={r.line}><td style={{ whiteSpace: 'nowrap' }}>{r.line}</td>{days.map(n => <td key={n} className="num">{r[k][n] || ''}</td>)}<td className="num"><b>{sheet === '705a' ? r.under5 : r.over5}</b></td></tr>; })}</tbody></table></div></>}
+    {sheet === 'dx' && <table className="table"><thead><tr><th>Diagnosis</th><th>ICD-10</th><th>Counted under</th><th className="num">Under 5</th><th className="num">5 and over</th></tr></thead>
+      <tbody>{d.rows.map(r => <tr key={r.diagnosis}><td>{r.diagnosis}</td><td className="mono">{r.code}</td><td>{r.moh_line}</td><td className="num">{r.under5}</td><td className="num">{r.over5}</td></tr>)}</tbody></table>}
     {!d.rows.length && <Empty>No diagnoses recorded in {month}.</Empty>}
-    <p className="faint small mt">Submit to the sub-county HRIO by the 5th of the following month. Direct KHIS (DHIS2) upload comes in the certified build.</p>
+    <p className="faint small mt">Diagnoses are placed on MOH 705 lines from their ICD-10 code. Check "Diagnoses as written" before submitting to the sub-county HRIO by the 5th of the following month. Direct KHIS (DHIS2) upload is not yet available.</p>
   </div>;
 }
 

@@ -136,7 +136,8 @@ function Data({ reload }) {
   const [confirm, setConfirm] = useState(null);
   const [zero, setZero] = useState(true);
   const clear = async () => {
-    await act(() => api.post('/branch/clear-sample', { confirm, zero_stock: zero }), 'Sample data removed. The branch is ready for real use.');
+    const r = await act(() => api.post('/branch/clear-sample', { confirm, zero_stock: zero }));
+    toast(r.demo_staff_disabled ? `Sample data removed. ${r.demo_staff_disabled} demo staff sign-ins were switched off; add your real staff under Staff.` : 'Sample data removed. The branch is ready for real use.');
     setConfirm(null); reload(); window.location.hash = '#/';
   };
   return <div className="stack">
@@ -192,25 +193,29 @@ function BackupCard({ reload }) {
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState(null);
   const [confirm, setConfirm] = useState('');
+  const [pw, setPw] = useState({ a: '', b: '' });
+  const [rpw, setRpw] = useState('');
   const [auto] = useData('/backup/auto');
   const last = c.last_backup;
   const days = last ? Math.floor((Date.now() - new Date(last)) / 864e5) : null;
   const download = async () => {
+    if (pw.a.length < 8) return toast('Choose a backup password of at least 8 characters', true);
+    if (pw.a !== pw.b) return toast('The two backup passwords do not match', true);
     setBusy(true);
     try {
       const s = getSession();
-      const r = await fetch('/api/backup', { headers: { 'x-token': s?.token || '', 'x-branch': getBranchId() || '' } });
+      const r = await fetch('/api/backup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-token': s?.token || '', 'x-branch': getBranchId() || '' }, body: JSON.stringify({ password: pw.a }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Backup failed');
       const name = (r.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'MediCore-backup.mcbak';
       const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click();
-      toast('Backup downloaded. Copy it to a flash drive or Google Drive.'); reload?.();
+      toast('Encrypted backup downloaded. Copy it to a flash drive or Google Drive, and keep the password somewhere safe.'); setPw({ a: '', b: '' }); reload?.();
     } catch (e) { toast(e.message, true); } finally { setBusy(false); }
   };
   const restore = async () => {
     setBusy(true);
     try {
       const s = getSession();
-      const r = await fetch('/api/restore', { method: 'POST', headers: { 'content-type': 'application/gzip', 'x-token': s?.token || '', 'x-branch': getBranchId() || '' }, body: file });
+      const r = await fetch('/api/restore', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-token': s?.token || '', 'x-branch': getBranchId() || '', 'x-backup-password': encodeURIComponent(rpw) }, body: file });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Restore failed');
       toast(`Restored the backup made ${new Date(d.made_at).toLocaleString('en-KE')}`); setFile(null); setConfirm(''); setTimeout(() => location.reload(), 1200);
@@ -218,8 +223,10 @@ function BackupCard({ reload }) {
   };
   return <div className="card stack">
     <h3>Backup</h3>
-    <p className="muted" style={{ margin: 0 }}>One file holds every branch's patients, stock, sales and settings. Keep a copy away from this computer, on a flash drive or Google Drive, so a stolen or broken computer does not take your records with it.</p>
-    <div className="row">
+    <p className="muted" style={{ margin: 0 }}>One encrypted file holds every branch's patients, stock, sales and settings. Nobody can open it without the backup password, so write the password down and keep it apart from the file. Keep a copy away from this computer, on a flash drive or Google Drive, so a stolen or broken computer does not take your records with it.</p>
+    <div className="row" style={{ flexWrap: 'wrap' }}>
+      <input type="password" autoComplete="new-password" aria-label="Backup password" placeholder="Backup password (8+ characters)" value={pw.a} onChange={e => setPw({ ...pw, a: e.target.value })} style={{ maxWidth: 240 }} />
+      <input type="password" autoComplete="new-password" aria-label="Repeat backup password" placeholder="Repeat password" value={pw.b} onChange={e => setPw({ ...pw, b: e.target.value })} style={{ maxWidth: 200 }} />
       <button className="primary" disabled={busy} onClick={download}><Icon name="upload" size={15} />{busy ? 'Working…' : 'Download backup now'}</button>
       <span className={'small ' + (days == null || days > 7 ? '' : 'muted')} style={{ color: days == null || days > 7 ? 'var(--bad)' : null }}>{last ? `Last backup ${days === 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}` : 'No backup made yet'}</span>
     </div>
@@ -228,7 +235,7 @@ function BackupCard({ reload }) {
       <div className="stack mt">
         <p className="small" style={{ margin: 0 }}>Restoring replaces everything in this facility's branches with the copy in the file. Use it after moving to a new computer or recovering from a fault.</p>
         <input type="file" accept=".mcbak" onChange={e => setFile(e.target.files[0] || null)} />
-        {file && <div className="row"><input placeholder="Type RESTORE to confirm" value={confirm} onChange={e => setConfirm(e.target.value)} style={{ maxWidth: 220 }} /><button className="danger" disabled={busy || confirm !== 'RESTORE'} onClick={restore}>Restore {file.name}</button></div>}
+        {file && <div className="row" style={{ flexWrap: 'wrap' }}><input type="password" aria-label="Backup password for this file" placeholder="Backup password" value={rpw} onChange={e => setRpw(e.target.value)} style={{ maxWidth: 200 }} /><input placeholder="Type RESTORE to confirm" value={confirm} onChange={e => setConfirm(e.target.value)} style={{ maxWidth: 220 }} /><button className="danger" disabled={busy || confirm !== 'RESTORE'} onClick={restore}>Restore {file.name}</button></div>}
       </div>
     </details>
   </div>;

@@ -429,8 +429,13 @@ app.put('/api/config', adminOnly, wrap(req => {
 app.post('/api/branch/clear-sample', adminOnly, wrap(req => {
   if (req.body.confirm !== 'DELETE') fail('Type DELETE to confirm');
   D.clearSample({ zeroStock: req.body.zero_stock !== false });
-  audit(req, 'clear-sample-data', 'branch', req.branch.id);
-  return { ok: true };
+  // the demo staff all share PIN 1234: once the facility goes live those accounts must not open real records
+  const names = SAMPLE_STAFF.map(x => x[0]).concat('Midwife Rose Chebet');
+  let off = 0;
+  for (const u of R.all(`SELECT * FROM users WHERE org_id=? AND active=1 AND role!='admin' AND name IN (${names.map(() => '?').join(',')})`, orgOf(req), ...names))
+    if (D.verifyPin(u.pin_hash, '1234')) { R.run('UPDATE users SET active=0 WHERE id=?', u.id); R.run('DELETE FROM sessions WHERE user_id=?', u.id); off++; }
+  audit(req, `clear-sample-data (${off} demo staff sign-ins switched off)`, 'branch', req.branch.id);
+  return { ok: true, demo_staff_disabled: off };
 }));
 
 // ---------- dashboard ----------
@@ -599,6 +604,13 @@ app.get('/api/visits/:id', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
   if (!v) fail('Visit not found', 404);
   const bill = get('SELECT * FROM bills WHERE visit_id=? ORDER BY id DESC LIMIT 1', v.id);
+  // the cashier needs the bill and who the patient is, not the history, examination or results
+  if (req.user.role === 'cashier') {
+    const p = get('SELECT id,mrn,first_name,last_name,sex,phone,sha_number FROM patients WHERE id=?', v.patient_id);
+    return { visit: { id: v.id, patient_id: v.patient_id, type: v.type, status: v.status, queue_no: v.queue_no, created_at: v.created_at, closed_at: v.closed_at }, patient: p, vitals: [], notes: [], labs: [], imaging: [], prescriptions: [], procedures: [], referrals: [], admission: null,
+      bill: bill ? { ...bill, ...billTotals(bill.id), lines: all('SELECT * FROM bill_lines WHERE bill_id=? ORDER BY id', bill.id) } : null };
+  }
+  audit(req, 'open visit record', 'visit', v.id);
   return {
     visit: v, patient: get('SELECT * FROM patients WHERE id=?', v.patient_id),
     vitals: all('SELECT * FROM vitals WHERE visit_id=? ORDER BY created_at DESC', v.id),
@@ -1270,19 +1282,51 @@ app.get('/api/reports/summary', wrap(req => {
       .map(b => ({ ...b, ...billTotals(b.id) })),
   };
 }));
+// MOH 705A (under 5) and 705B (5 and over): each visit's final diagnosis is placed on a standard MOH 705 line from its
+// ICD-10 code (or, if no code was picked, from the diagnosis words), and counted on the day of the month it was made.
+// Lines are those of the MOH 705 outpatient morbidity summary; anything unmatched goes to "All other diseases".
+const MOH705 = [
+  ['Diarrhoea', /^A0[89]|^K52/, /diarr|gastroent/], ['Cholera', /^A00/, /cholera/], ['Dysentery (bloody diarrhoea)', /^A0[36]/, /dysent/],
+  ['Typhoid fever', /^A01/, /typhoid/], ['Tuberculosis', /^A1[5-9]/, /tubercul|\btb\b/],
+  ['Confirmed malaria', /^B5[0-3]/, /confirmed malaria|falciparum|vivax/], ['Suspected malaria', /^B54/, /malaria/],
+  ['Upper respiratory tract infections', /^J0[0-6]|^J3[0-9]/, /urti|upper resp|tonsil|pharyng|common cold|sinus/],
+  ['Pneumonia', /^J1[2-8]/, /pneumon/], ['Other lower respiratory tract infections', /^J2[0-2]|^J4[0-2]/, /bronch|lrti|lower resp/],
+  ['Asthma', /^J4[56]/, /asthma/], ['Ear infection', /^H6[5-7]/, /otitis|ear infect/], ['Eye infection', /^H10|^H00|^H01/, /conjunctiv|eye infect/],
+  ['Urinary tract infection', /^N39\.?0|^N30/, /\buti\b|urinary tract/], ['Sexually transmitted infections', /^A5[0-9]|^A6[0-4]/, /\bsti\b|syphilis|gonorr/],
+  ['Skin diseases', /^L[0-9]|^B35|^B86/, /skin|dermat|scabies|tinea|ringworm/], ['Intestinal worms', /^B[67][0-9]|^B8[0-3]/, /worm|helminth|ascari/],
+  ['Malnutrition', /^E4[0-6]/, /malnutri|kwashi|marasm/], ['Anaemia', /^D5[0-9]|^D6[0-4]/, /anaem|anem/],
+  ['Meningitis', /^G0[0-3]|^A39/, /mening/], ['Measles', /^B05/, /measles/], ['Chicken pox', /^B01/, /chicken ?pox|varicella/],
+  ['Mumps', /^B26/, /mumps/], ['Hepatitis', /^B1[5-9]/, /hepatit/], ['Hypertension', /^I1[0-5]/, /hypertens/],
+  ['Diabetes', /^E1[0-4]/, /diabet/], ['Mental disorders', /^F/, /depress|psych|anxiety|mental/], ['Epilepsy', /^G4[01]/, /epilep|convuls|seizure/],
+  ['Dental disorders', /^K0[0-8]/, /dental|tooth|caries/], ['Arthritis and joint pains', /^M0[0-9]|^M1[0-9]|^M2[0-5]/, /arthrit|joint pain/],
+  ['Road traffic injuries', /^V/, /road traffic|\brta\b|accident/], ['Burns', /^T2[0-9]|^T3[0-2]/, /burn/], ['Poisoning', /^T3[6-9]|^T[45][0-9]|^T6[0-5]/, /poison/],
+  ['Dog bites', /^W54/, /dog bite/], ['Snake bites', /^T63\.?0/, /snake/], ['Sexual violence', /^T74\.?2/, /sexual (assault|violence)|rape/],
+  ['Other injuries', /^S|^T0|^T1/, /injur|wound|fractur|sprain|cut\b/], ['Fevers (cause not known)', /^R50/, /fever/],
+];
+const moh705Line = (code, dx) => {
+  const c = String(code || '').toUpperCase().trim(), t = String(dx || '').toLowerCase();
+  for (const [name, re] of MOH705) if (c && re.test(c)) return name;
+  for (const [name, , words] of MOH705) if (words.test(t)) return name;
+  return 'All other diseases';
+};
 app.get('/api/reports/moh705', wrap(req => {
-  const month = req.query.month || today().slice(0, 7);
-  // one diagnosis per visit (the latest note), grouped regardless of capitals or spacing
-  const rows = all(`SELECT n.diagnosis, p.dob, n.created_at FROM notes n JOIN patients p ON p.id=n.patient_id JOIN visits v ON v.id=n.visit_id
-    WHERE substr(n.created_at,1,7)=? AND v.type='OPD' AND n.id=(SELECT MAX(n2.id) FROM notes n2 WHERE n2.visit_id=n.visit_id AND COALESCE(n2.diagnosis,'')!='')`, month);
-  const t = {};
+  const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : today().slice(0, 7);
+  const [y, m] = month.split('-').map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  // one diagnosis per visit (the latest note with a diagnosis); range on created_at so the index is used
+  const rows = all(`SELECT n.diagnosis, n.dx_code, p.dob, n.created_at FROM notes n JOIN patients p ON p.id=n.patient_id JOIN visits v ON v.id=n.visit_id
+    WHERE n.created_at >= ? AND n.created_at < ? AND v.type='OPD' AND COALESCE(n.diagnosis,'')!='' AND n.id=(SELECT MAX(n2.id) FROM notes n2 WHERE n2.visit_id=n.visit_id AND COALESCE(n2.diagnosis,'')!='')`, month + '-01', next + '-01');
+  const t = {}, lines = {};
+  for (const [name] of MOH705) lines[name] = { line: name, under5: 0, over5: 0, days_u5: {}, days_o5: {} };
+  lines['All other diseases'] = { line: 'All other diseases', under5: 0, over5: 0, days_u5: {}, days_o5: {} };
   for (const r of rows) {
-    const ageY = (new Date(r.created_at) - new Date(r.dob)) / (365.25 * 864e5);
+    const ageY = (new Date(r.created_at) - new Date(r.dob)) / (365.25 * 864e5), u5 = ageY < 5;
     const name = (r.diagnosis || 'Other').trim().replace(/\s+/g, ' '), k = name.toLowerCase();
-    t[k] ||= { diagnosis: name, under5: 0, over5: 0 };
-    ageY < 5 ? t[k].under5++ : t[k].over5++;
+    t[k] ||= { diagnosis: name, code: r.dx_code || '', moh_line: moh705Line(r.dx_code, name), under5: 0, over5: 0 };
+    u5 ? t[k].under5++ : t[k].over5++;
+    const L = lines[moh705Line(r.dx_code, name)], day = Number(r.created_at.slice(8, 10));
+    if (u5) { L.under5++; L.days_u5[day] = (L.days_u5[day] || 0) + 1; } else { L.over5++; L.days_o5[day] = (L.days_o5[day] || 0) + 1; }
   }
-  return { month, rows: Object.values(t).sort((a, b) => (b.under5 + b.over5) - (a.under5 + a.over5)) };
+  return { month, days: new Date(Date.UTC(y, m, 0)).getUTCDate(), lines: Object.values(lines), rows: Object.values(t).sort((a, b) => (b.under5 + b.over5) - (a.under5 + a.over5)) };
 }));
 app.get('/api/reports/moh711', wrap(req => {
   const month = req.query.month || today().slice(0, 7);

@@ -183,7 +183,7 @@ function Partograph({ admissionId }) {
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Line data={alertLine} dataKey="alert" name="Alert line" stroke="#f59e0b" strokeDasharray="5 4" dot={false} />
           <Line data={actionLine} dataKey="action" name="Action line" stroke="#dc2626" strokeDasharray="5 4" dot={false} />
-          <Line data={pts} dataKey="dilation" name="Dilation (cm)" stroke="#7c3aed" strokeWidth={2.5} dot={{ r: 5, fill: '#7c3aed' }} />
+          <Line data={pts} dataKey="dilation" name="Dilation (cm)" stroke="#b45309" strokeWidth={2.5} dot={{ r: 5, fill: '#b45309' }} />
         </LineChart>
       </ResponsiveContainer>
     </div>

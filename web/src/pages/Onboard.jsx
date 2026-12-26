@@ -4,7 +4,7 @@ import { Field, Logo, Icon, act } from '../ui';
 
 export const TYPE_ART = {
   pharmacy: { color: '#0f766e', bg: '#ccfbf1', icon: 'pharmacy', text: 'Retail pharmacy. Optional lab, outside tests and scans, minor procedures.' },
-  clinic: { color: '#7c3aed', bg: '#ede9fe', icon: 'heart', text: 'Outpatient care, lab, maternity and a few inpatient beds.' },
+  clinic: { color: '#b45309', bg: '#fef3c7', icon: 'heart', text: 'Outpatient care, lab, maternity and a few inpatient beds.' },
   hospital: { color: '#1d4ed8', bg: '#dbeafe', icon: 'wards', text: 'Wards, theatre, imaging, maternity and every department.' },
 };
 const LAB = [['inhouse', 'Own lab'], ['outsourced', 'Send tests out'], ['both', 'Both'], ['none', 'No lab']];

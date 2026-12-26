@@ -238,7 +238,7 @@ function PregnancyCard({ pr, reload }) {
             <Tooltip />
             <Line dataKey="low" stroke="#86efac" strokeDasharray="4 4" dot={false} name="Expected (low)" />
             <Line dataKey="high" stroke="#86efac" strokeDasharray="4 4" dot={false} name="Expected (high)" />
-            <Line dataKey="Fundal height" stroke="#7c3aed" strokeWidth={2} />
+            <Line dataKey="Fundal height" stroke="#b45309" strokeWidth={2} />
           </LineChart>
         </ResponsiveContainer>
       </div>}

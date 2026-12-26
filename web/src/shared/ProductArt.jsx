@@ -3,7 +3,7 @@ import React from 'react';
 // Draws a product picture from the item's form, strength and name, so every item has a visual offline.
 // If a real photo was uploaded (item.image), that is shown instead.
 const PALETTE = [
-  ['#0f766e', '#ccfbf1'], ['#1d4ed8', '#dbeafe'], ['#7c3aed', '#ede9fe'], ['#be123c', '#ffe4e6'], ['#b45309', '#fef3c7'],
+  ['#0f766e', '#ccfbf1'], ['#1d4ed8', '#dbeafe'], ['#4d7c0f', '#ecfccb'], ['#be123c', '#ffe4e6'], ['#b45309', '#fef3c7'],
   ['#047857', '#d1fae5'], ['#0369a1', '#e0f2fe'], ['#a21caf', '#fae8ff'], ['#c2410c', '#ffedd5'], ['#4d7c0f', '#ecfccb'],
 ];
 function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }

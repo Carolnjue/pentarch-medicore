@@ -214,6 +214,23 @@ CREATE INDEX IF NOT EXISTS ix_pay_date ON payments(created_at);
 CREATE INDEX IF NOT EXISTS ix_visits_status ON visits(status);
 CREATE INDEX IF NOT EXISTS ix_lab_status ON lab_orders(status);
 CREATE INDEX IF NOT EXISTS ix_items_barcode ON items(barcode);
+CREATE INDEX IF NOT EXISTS ix_visits_patient ON visits(patient_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_visits_created ON visits(created_at);
+CREATE INDEX IF NOT EXISTS ix_notes_visit ON notes(visit_id);
+CREATE INDEX IF NOT EXISTS ix_notes_created ON notes(created_at);
+CREATE INDEX IF NOT EXISTS ix_notes_patient ON notes(patient_id);
+CREATE INDEX IF NOT EXISTS ix_vitals_visit ON vitals(visit_id);
+CREATE INDEX IF NOT EXISTS ix_lab_visit ON lab_orders(visit_id);
+CREATE INDEX IF NOT EXISTS ix_lab_patient ON lab_orders(patient_id);
+CREATE INDEX IF NOT EXISTS ix_rx_visit ON prescriptions(visit_id);
+CREATE INDEX IF NOT EXISTS ix_bills_visit ON bills(visit_id);
+CREATE INDEX IF NOT EXISTS ix_bills_status ON bills(status);
+CREATE INDEX IF NOT EXISTS ix_bills_created ON bills(created_at);
+CREATE INDEX IF NOT EXISTS ix_bills_patient ON bills(patient_id);
+CREATE INDEX IF NOT EXISTS ix_bills_receipt ON bills(receipt_no);
+CREATE INDEX IF NOT EXISTS ix_patients_phone ON patients(phone);
+CREATE INDEX IF NOT EXISTS ix_patients_name ON patients(last_name, first_name);
+CREATE INDEX IF NOT EXISTS ix_patients_nid ON patients(national_id);
 `;
 // Columns added after the first release: added to older databases on open
 const ADDED_COLUMNS = [

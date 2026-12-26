@@ -1,7 +1,26 @@
 // Backup and restore for one organisation: every branch's records plus its staff and settings, in one compressed file.
 // Works the same offline (download to a flash drive) and on the Pentarch cloud (each facility only ever sees its own data).
 const zlib = require('zlib');
+const crypto = require('crypto');
 const express = require('express');
+
+// Downloaded backups hold patient records, so they are encrypted (AES-256-GCM) with a backup password the
+// administrator chooses. Without it the file is unreadable on a lost flash drive or a shared Google Drive.
+const MAGIC = Buffer.from('MCBK2\n');
+function seal(buf, pass) {
+  const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
+  const key = crypto.scryptSync(pass, salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const body = Buffer.concat([c.update(buf), c.final()]);
+  return Buffer.concat([MAGIC, salt, iv, c.getAuthTag(), body]);
+}
+function open(buf, pass) {
+  if (!buf.subarray(0, MAGIC.length).equals(MAGIC)) return null;
+  const o = MAGIC.length, salt = buf.subarray(o, o + 16), iv = buf.subarray(o + 16, o + 28), tag = buf.subarray(o + 28, o + 44);
+  const key = crypto.scryptSync(pass || '', salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const d = crypto.createDecipheriv('aes-256-gcm', key, iv); d.setAuthTag(tag);
+  return Buffer.concat([d.update(buf.subarray(o + 44)), d.final()]);
+}
 
 module.exports = function backup(app, H) {
   const { D, R, wrap, fail, now, adminOnly, audit } = H;
@@ -29,8 +48,11 @@ module.exports = function backup(app, H) {
   const dump = db => Object.fromEntries(tables(db).map(t => [t, db.prepare(`SELECT * FROM "${t}"`).all()]));
   const orgOf = req => req.user.org_id || req.branch?.org_id;
 
-  app.get('/api/backup', adminOnly, (req, res) => {
+  app.get('/api/backup', adminOnly, (req, res) => res.status(400).json({ error: 'Choose a backup password: backups are now encrypted. Update MediCore on this device.' }));
+  app.post('/api/backup', adminOnly, (req, res) => {
     try {
+      const pass = String(req.body?.password || '');
+      if (pass.length < 8) return res.status(400).json({ error: 'Choose a backup password of at least 8 characters. You will need it to restore.' });
       const orgId = orgOf(req);
       const org = R.get('SELECT * FROM orgs WHERE id=?', orgId);
       if (!org) return res.status(400).json({ error: 'No facility to back up' });
@@ -41,7 +63,7 @@ module.exports = function backup(app, H) {
         branch_data: Object.fromEntries(branches.map(b => [b.id, dump(D.openBranch(b.id))])),
       };
       if (req.branch) D.use(req.branch.id);
-      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(data)));
+      const gz = seal(zlib.gzipSync(Buffer.from(JSON.stringify(data))), pass);
       for (const b of branches) { try { D.use(b.id); D.setConfig({ ...(D.getConfig() || {}), last_backup: now() }); } catch {} }
       if (req.branch) D.use(req.branch.id);
       audit(req, 'backup downloaded', 'org', orgId);
@@ -53,7 +75,13 @@ module.exports = function backup(app, H) {
   // Restore replaces every record in this organisation's branches with the copy in the file
   app.post('/api/restore', adminOnly, express.raw({ type: () => true, limit: '300mb' }), wrap(req => {
     let data;
-    try { data = JSON.parse(zlib.gunzipSync(req.body).toString()); } catch { fail('That is not a MediCore backup file'); }
+    let raw = req.body;
+    if (Buffer.isBuffer(raw) && raw.subarray(0, MAGIC.length).equals(MAGIC)) {
+      const pass = decodeURIComponent(req.get('x-backup-password') || '');
+      if (!pass) fail('Enter the backup password for this file');
+      try { raw = open(raw, pass); } catch { fail('Wrong backup password, or the file is damaged. Nothing was changed.'); }
+    }
+    try { data = JSON.parse(zlib.gunzipSync(raw).toString()); } catch { fail('That is not a MediCore backup file'); }
     if (data.kind !== 'pentarch-medicore-backup') fail('That is not a MediCore backup file');
     const orgId = orgOf(req);
     const org = R.get('SELECT * FROM orgs WHERE id=?', orgId);
