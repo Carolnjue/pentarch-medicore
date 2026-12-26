@@ -30,7 +30,7 @@ async function call(method, url, body) {
   if (res.status === 502 || res.status === 503) throw new Error('MediCore is restarting. Wait a few seconds and try again.');
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && session && url !== '/login') { setSession(null); onExpired(); }
-  if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+  if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; e.data = data; throw e; }
   return data;
 }
 

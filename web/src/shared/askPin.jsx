@@ -21,3 +21,21 @@ export function askSupervisor(user, why) {
     root.render(<Ask />);
   });
 }
+
+// Ask the prescriber to confirm a clinical alert with a written reason. Resolves with the reason, or null if cancelled.
+export function askReason(title, message, label = 'Reason (recorded in the audit trail)') {
+  return new Promise(resolve => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const done = v => { root.unmount(); host.remove(); resolve(v); };
+    function Ask() {
+      const [why, setWhy] = useState('');
+      return <Modal title={title} onClose={() => done(null)} footer={<><button onClick={() => done(null)}>Change the prescription</button><button className="danger" disabled={why.trim().length < 5} onClick={() => done(why.trim())}>Prescribe anyway</button></>}>
+        <div className="alert bad">{message}</div>
+        <div className="mt"><Field label={label}><input autoFocus value={why} onChange={e => setWhy(e.target.value)} placeholder="e.g. Allergy was mild rash; benefit outweighs risk, patient informed" /></Field></div>
+      </Modal>;
+    }
+    root.render(<Ask />);
+  });
+}

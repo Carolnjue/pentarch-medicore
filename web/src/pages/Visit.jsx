@@ -1,7 +1,8 @@
 import React, { useContext, useState } from 'react';
 import { api } from '../api';
+import { askReason } from '../shared/askPin';
 import { ConfigContext } from '../App';
-import { useData, Badge, FlagBadge, StatusBadge, TriageBadge, TRIAGE, Modal, Field, Tabs, act, age, ageYears, fmtDT, fmtTime, money, fmtQty, Empty, Icon, escObj } from '../ui';
+import { useData, Badge, FlagBadge, StatusBadge, TriageBadge, TRIAGE, Modal, Field, Tabs, act, age, ageYears, fmtDT, fmtTime, money, fmtQty, Empty, Icon, escObj, toast } from '../ui';
 import { HealthBar, VITAL_RANGES, childRanges } from './PatientView';
 import { ReferralForm } from './Referrals';
 import { ResultEntry, DEPT_COLOR } from './Lab';
@@ -257,8 +258,15 @@ function Orders({ v, d, reload }) {
     return n;
   }));
   const saveRx = async () => {
-    await act(() => api.post(`/visits/${v.id}/prescriptions`, { items: rx.map(r => ({ item_id: r.item_id, dose: r.dose + (r.per > 1 ? ` (${r.per} ${r.item.unit}s)` : ''), frequency: r.frequency, days: Number(r.days), qty: Number(r.qty) })) }), 'Prescription sent to pharmacy');
-    setRx([]); reload();
+    const body = { items: rx.map(r => ({ item_id: r.item_id, dose: r.dose + (r.per > 1 ? ` (${r.per} ${r.item.unit}s)` : ''), frequency: r.frequency, days: Number(r.days), qty: Number(r.qty) })) };
+    try { await api.post(`/visits/${v.id}/prescriptions`, body); }
+    catch (e) {
+      if (e.status !== 409 || e.data?.code !== 'allergy') { toast(e.message, true); return; }
+      const why = await askReason('Allergy alert', e.message);
+      if (why === null) return;
+      try { await api.post(`/visits/${v.id}/prescriptions`, { ...body, allergy_override: why }); } catch (e2) { toast(e2.message, true); return; }
+    }
+    toast('Prescription sent to pharmacy'); setRx([]); reload();
   };
   const allergy = (d.patient.allergies || '').toLowerCase();
   const matches = drugQ.length > 1 ? drugs.filter(i => (i.name + ' ' + (i.grp || '')).toLowerCase().includes(drugQ.toLowerCase())).slice(0, 8) : [];

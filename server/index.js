@@ -37,10 +37,11 @@ const wrap = fn => (req, res) => {
   catch (e) {
     if (!e.status) console.error(e);
     if (!e.status && e instanceof TypeError) return res.status(404).json({ error: 'That record was not found. Refresh the page and try again.' });
-    res.status(e.status || 400).json({ error: e.message });
+    res.status(e.status || 400).json({ error: e.message, ...(e.code ? { code: e.code, items: e.items } : {}) });
   }
 };
 const fail = (msg, status = 400) => { const e = new Error(msg); e.status = status; throw e; };
+const res409 = (req, msg, items) => { const e = new Error(msg); e.status = 409; e.code = 'allergy'; e.items = items.map(i => i.name); throw e; };
 function audit(req, action, entity, id) {
   run('INSERT INTO audit(user,action,entity,entity_id,created_at) VALUES(?,?,?,?,?)', userOf(req), action, entity, id, now());
 }
@@ -695,11 +696,36 @@ app.post('/api/visits/:id/imaging-orders', wrap(req => {
   if (mode === 'inhouse') charge(v.id, s.name, 'imaging', 'imaging_orders', id, 1, s.price, userOf(req));
   return { ok: true };
 }));
+// Drug-allergy check: a recorded allergy blocks medicines of the same class unless the prescriber gives a reason.
+// Classes cover the allergies Kenyan facilities record most; anything else is matched on the medicine's own name.
+const ALLERGY_CLASSES = [
+  [/penicill|amoxi|augmentin|beta.?lactam/, /penicillin|amoxicillin|ampicillin|cloxacillin|flucloxacillin|co-amoxiclav|augmentin|piperacillin|benzathine|benzylpenicillin|phenoxymethyl/],
+  [/cephalo|cef/, /cef|ceph/],
+  [/sulf|sulpha|septrin|cotrimox/, /sulfa|sulpha|sulfamethoxazole|co-trimoxazole|cotrimoxazole|septrin|sulfadoxine|fansidar|sulfasalazine/],
+  [/aspirin|nsaid|ibuprofen|diclofenac/, /aspirin|ibuprofen|diclofenac|naproxen|mefenamic|indomethacin|piroxicam|ketoprofen|meloxicam|celecoxib|etoricoxib/],
+  [/quinine|chloroquine/, /quinine|chloroquine/], [/artemether|artesunate|coartem/, /artemether|artesunate|coartem|dihydroartemisinin/],
+  [/codeine|morphine|opioid|opiate/, /codeine|morphine|pethidine|tramadol|fentanyl/], [/metronidazole|flagyl/, /metronidazole|tinidazole/],
+  [/macrolide|erythromycin|azithro|clarithro/, /erythromycin|azithromycin|clarithromycin/], [/quinolone|ciproflox|levoflox/, /ciprofloxacin|levofloxacin|ofloxacin|norfloxacin|moxifloxacin/],
+];
+function allergyConflicts(allergies, item) {
+  const a = String(allergies || '').toLowerCase().trim(), name = ((item.name || '') + ' ' + (item.generic || '')).toLowerCase();
+  if (!a || /^(none|nil|nka|nkda|no known)/.test(a)) return false;
+  for (const [allergy, drugs] of ALLERGY_CLASSES) if (allergy.test(a) && drugs.test(name)) return true;
+  return a.split(/[,;/]+|\band\b/).map(x => x.trim()).filter(x => x.length > 3).some(x => name.includes(x));
+}
 app.post('/api/visits/:id/prescriptions', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
+  if (!v) fail('Visit not found', 404);
   const items = (req.body.items || []).filter(r => r.item_id);
   if (!items.length) fail('Add at least one medicine');
   for (const r of items) if (!(Number(r.qty) > 0)) fail('Every medicine needs a quantity');
+  const pt = get('SELECT allergies FROM patients WHERE id=?', v.patient_id);
+  const clash = items.map(r => get('SELECT id,name,generic FROM items WHERE id=?', r.item_id)).filter(it => it && allergyConflicts(pt?.allergies, it));
+  if (clash.length) {
+    const why = String(req.body.allergy_override || '').trim();
+    if (why.length < 5) { res409(req, `Allergy alert: the patient is recorded as allergic to "${pt.allergies}". ${clash.map(c => c.name).join(', ')} may cause a reaction.`, clash); }
+    audit(req, `allergy override (${pt.allergies}) for ${clash.map(c => c.name).join(', ')}: ${why}`, 'visit', v.id);
+  }
   tx(() => { for (const r of items) run('INSERT INTO prescriptions(visit_id,patient_id,item_id,dose,frequency,days,qty,status,prescriber,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', v.id, v.patient_id, r.item_id, r.dose, r.frequency, r.days, Number(r.qty), 'pending', userOf(req), now()); });
   if (v.status !== 'admitted' && !req.body.keep_status) run("UPDATE visits SET status='pharmacy' WHERE id=?", v.id);
   return { ok: true };
@@ -1389,15 +1415,6 @@ function publicLimit(req, kind, max = 20) {
   list.push(Date.now()); publicHits.set(k, list);
 }
 setInterval(() => { for (const [k, l] of publicHits) if (!l.some(t => Date.now() - t < 3600e3)) publicHits.delete(k); }, 30 * 60e3).unref();
-// the public website forms are open to anyone: cap them per address so a script cannot flood the queue
-const PUBLIC_HITS = new Map();
-app.use(['/api/public/booking', '/api/public/order'], (req, res, next) => {
-  if (req.method !== 'POST') return next();
-  const k = req.ip, t = Date.now(), h = (PUBLIC_HITS.get(k) || []).filter(x => t - x < 10 * 60e3);
-  if (h.length >= 15) return res.status(429).json({ error: 'Too many requests from this connection. Please call the facility instead.' });
-  h.push(t); PUBLIC_HITS.set(k, h); next();
-});
-setInterval(() => { const t = Date.now(); for (const [k, h] of PUBLIC_HITS) if (!h.some(x => t - x < 10 * 60e3)) PUBLIC_HITS.delete(k); }, 10 * 60e3).unref();
 app.post('/api/public/booking', wrap(req => {
   publicBranch(req);
   publicLimit(req, 'booking');
