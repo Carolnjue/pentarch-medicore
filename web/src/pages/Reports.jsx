@@ -1,5 +1,6 @@
 import React, { useContext, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { api } from '../api';
 import { ConfigContext } from '../App';
 import { useData, Tabs, Stat, Badge, money, fmtDate, fmtDT, Empty, todayISO, Icon, localDay } from '../ui';
 
@@ -141,10 +142,19 @@ function LabReport() {
 
 function Audit() {
   const [rows] = useData('/audit');
-  return <div className="tablewrap"><table className="table">
+  const [seal, setSeal] = useState(null);
+  const check = async () => setSeal(await api.get('/audit/verify'));
+  return <div className="stack">
+    <div className="card row" style={{ flexWrap: 'wrap' }}>
+      <div><b>Tamper seal</b><div className="faint small">Each entry is sealed to the one before it. If anyone edits or deletes an entry directly in the database, the check shows where.</div></div>
+      <button className="right" onClick={check}>Check the seal</button>
+      {seal && (seal.ok ? <Badge tone="good">Intact: {seal.checked} sealed entries{seal.unsealed ? `, ${seal.unsealed} older unsealed` : ''}</Badge>
+        : <Badge tone="bad">Broken at entry #{seal.broken_at}: {seal.reason}. Take a backup now and call Pentarch support.</Badge>)}
+    </div>
+    <div className="tablewrap"><table className="table">
     <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Record</th></tr></thead>
     <tbody>{(rows || []).map(r => <tr key={r.id}><td className="small">{fmtDT(r.created_at)}</td><td>{r.user}</td><td>{r.action}</td><td className="small">{r.entity} #{r.entity_id}</td></tr>)}</tbody>
-  </table>{rows && !rows.length && <Empty>No activity yet.</Empty>}<p className="faint small" style={{ padding: 10 }}>Every view or change of a patient record is logged (Data Protection Act, 2019).</p></div>;
+  </table>{rows && !rows.length && <Empty>No activity yet.</Empty>}<p className="faint small" style={{ padding: 10 }}>Every view or change of a patient record is logged (Data Protection Act, 2019). Review this list every quarter.</p></div></div>;
 }
 
 // ---------- profit and loss ----------

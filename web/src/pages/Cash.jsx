@@ -293,9 +293,20 @@ export function Claims() {
   const [f, setF] = useState('open');
   const [payer, setPayer] = useState('');
   const [edit, setEdit] = useState(null);
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState({});
+  const [batch, setBatch] = useState(null);
   const tone = { pending: 'warn', submitted: 'info', paid: 'good', 'part-paid': 'warn', rejected: 'bad' };
   const label = { pending: 'To submit', submitted: 'Submitted', paid: 'Paid', 'part-paid': 'Part paid', rejected: 'Rejected' };
-  const rows = (d?.rows || []).filter(r => (!payer || r.payer === payer) && (f === 'all' || (f === 'open' ? r.outstanding > 0 : r.status === f)));
+  const rows = (d?.rows || []).filter(r => (!payer || r.payer === payer) && (f === 'all' || (f === 'open' ? r.outstanding > 0 : r.status === f))
+    && (!q || `${r.patient} ${r.mrn} ${r.member_no} ${r.claim_no || ''} ${r.receipt_no || ''}`.toLowerCase().includes(q.toLowerCase())));
+  const picked = rows.filter(r => sel[r.payment_id]);
+  const canBatch = picked.length && (picked.every(r => r.status === 'pending') || picked.every(r => ['submitted', 'part-paid'].includes(r.status)));
+  const runBatch = async () => {
+    const r = await act(() => api.post('/claims/batch', { payment_ids: picked.map(x => x.payment_id), ...batch }));
+    toast(`${r.updated} claim${r.updated === 1 ? '' : 's'} updated${r.skipped ? `, ${r.skipped} skipped (already moved on)` : ''}`);
+    setBatch(null); setSel({}); reload();
+  };
   const csv = () => {
     const keys = ['receipt_no', 'created_at', 'patient', 'mrn', 'payer', 'scheme', 'member_no', 'claim_no', 'amount', 'status', 'paid_amount', 'remittance', 'reason'];
     downloadCSV(`claims-${localDay()}.csv`, keys.map(k => [k.replace(/_/g, ' '), k]), rows);
@@ -312,15 +323,31 @@ export function Claims() {
     <div className="row">
       <div className="seg">{[['open', 'Outstanding'], ['pending', 'To submit'], ['submitted', 'Submitted'], ['rejected', 'Rejected'], ['all', 'All']].map(([k, l]) => <button key={k} className={f === k ? 'on' : ''} onClick={() => setF(k)}>{l}</button>)}</div>
       <select value={payer} onChange={e => setPayer(e.target.value)} style={{ width: 'auto' }}><option value="">SHA and insurance</option><option value="sha">SHA only</option><option value="insurance">Insurance only</option></select>
+      <input placeholder="Find patient, SHA number, claim or receipt" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 280 }} aria-label="Find claim" />
       <button className="right" onClick={csv} disabled={!rows.length}>Export CSV</button>
     </div>
-    <div className="card" style={{ padding: 0 }}><div className="tablewrap"><table className="table"><thead><tr><th>Date</th><th>Patient</th><th>Payer</th><th>Claim no.</th><th className="num">Amount</th><th className="num">Age</th><th>Status</th><th /></tr></thead>
-      <tbody>{rows.map(r => <tr key={r.payment_id}><td>{fmtDate(r.created_at)}<div className="faint small">{r.receipt_no}</div></td><td><b>{r.patient}</b><div className="faint small">{r.mrn}{r.member_no ? ' · ' + r.member_no : ''}</div></td>
+    {picked.length > 0 && <div className="alert info row" style={{ flexWrap: 'wrap' }}>
+      <span><b>{picked.length}</b> claim{picked.length === 1 ? '' : 's'} ticked · {money(picked.reduce((a, r) => a + r.outstanding, 0))}{picked.some(r => r.problems?.length) ? <span style={{ color: 'var(--bad)' }}> · {picked.filter(r => r.problems?.length).length} with missing details</span> : null}</span>
+      {canBatch && picked[0].status === 'pending' && <button className="sm primary right" onClick={() => setBatch({ action: 'submitted', claim_no: '' })}>Mark submitted</button>}
+      {canBatch && picked[0].status !== 'pending' && <button className="sm primary right" onClick={() => setBatch({ action: 'paid', remittance: '' })}>Record one remittance</button>}
+      {!canBatch && <span className="faint small right">Tick claims with the same status to act on them together</span>}
+      <button className="sm" onClick={() => setSel({})}>Clear</button>
+    </div>}
+    <div className="card" style={{ padding: 0 }}><div className="tablewrap"><table className="table"><thead><tr><th style={{ width: 30 }}><input type="checkbox" aria-label="Tick all shown" checked={rows.length > 0 && rows.every(r => sel[r.payment_id])} onChange={e => setSel(e.target.checked ? Object.fromEntries(rows.filter(r => r.outstanding > 0).map(r => [r.payment_id, true])) : {})} /></th><th>Date</th><th>Patient</th><th>Diagnosis</th><th>Payer</th><th>Claim no.</th><th className="num">Amount</th><th className="num">Age</th><th>Status</th><th /></tr></thead>
+      <tbody>{rows.map(r => <tr key={r.payment_id}><td>{r.outstanding > 0 && <input type="checkbox" aria-label={`Tick claim ${r.receipt_no}`} checked={!!sel[r.payment_id]} onChange={e => setSel({ ...sel, [r.payment_id]: e.target.checked })} />}</td><td className="nowrap">{fmtDate(r.created_at)}<div className="faint small">{r.receipt_no}</div></td><td><b>{r.patient}</b><div className="faint small">{r.mrn}{r.member_no ? ' · ' + r.member_no : ''}</div>{r.problems?.map(x => <Badge key={x} tone="bad">{x}</Badge>)}</td>
+        <td className="small">{r.diagnosis || '-'}{r.dx_code ? <div className="faint mono">{r.dx_code}</div> : null}</td>
         <td>{r.payer === 'sha' ? 'SHA' : 'Insurance'}{r.scheme ? <div className="faint small">{r.scheme}</div> : null}</td><td className="small">{r.claim_no || '-'}</td>
-        <td className="num">{money(r.amount)}{r.status === 'part-paid' ? <div className="faint small">paid {money(r.paid_amount)}</div> : null}</td><td className="num">{r.age} d</td>
+        <td className="num nowrap">{money(r.amount)}{r.status === 'part-paid' ? <div className="faint small">paid {money(r.paid_amount)}</div> : null}</td><td className="num nowrap" style={{ color: r.outstanding > 0 && r.age > 60 ? 'var(--bad)' : r.outstanding > 0 && r.age > 30 ? 'var(--warn)' : null, fontWeight: r.outstanding > 0 && r.age > 30 ? 700 : 400 }}>{r.age} d</td>
         <td><Badge tone={tone[r.status]}>{label[r.status]}</Badge>{r.status === 'rejected' && r.reason ? <div className="small" style={{ color: 'var(--bad)' }}>{r.reason}</div> : null}</td>
         <td className="nowrap">{r.status === 'pending' && <button className="sm primary" onClick={() => setEdit({ ...r, status: 'submitted' })}>Mark submitted</button>}{['submitted', 'part-paid'].includes(r.status) && <button className="sm primary" onClick={() => setEdit({ ...r, status: 'paid', paid_amount: r.amount })}>Record payment</button>}<button className="sm" onClick={() => setEdit({ ...r })}>Edit</button></td></tr>)}</tbody></table>
       {d && !rows.length && <Empty icon="check">No claims here.</Empty>}</div></div>
+    {batch && <Modal title={batch.action === 'submitted' ? `Mark ${picked.length} claims submitted` : `Record one remittance for ${picked.length} claims`} onClose={() => setBatch(null)} footer={<><button onClick={() => setBatch(null)}>Cancel</button><button className="primary" disabled={batch.action === 'paid' && !batch.remittance} onClick={runBatch}>Save</button></>}>
+      {batch.action === 'submitted' ? <><p className="muted small" style={{ marginTop: 0 }}>Use this after sending these claims on the SHA portal or to the insurer. Each keeps its own claim number if it has one.</p>
+        <Field label="Batch or claim reference (optional)"><input value={batch.claim_no} onChange={e => setBatch({ ...batch, claim_no: e.target.value })} placeholder="e.g. SHA batch 26-12" /></Field></>
+        : <><p className="muted small" style={{ marginTop: 0 }}>Each ticked claim is marked paid in full ({money(picked.reduce((a, r) => a + r.outstanding, 0))} in total). If the payer paid less on any claim, use Edit on that claim instead.</p>
+          <Field label="Remittance / payment reference"><input autoFocus value={batch.remittance} onChange={e => setBatch({ ...batch, remittance: e.target.value })} placeholder="e.g. SHA EFT 4482190" /></Field></>}
+      {picked.some(r => r.problems?.length) && <div className="alert warn small mt">{picked.filter(r => r.problems?.length).length} of these have missing details (SHA number, diagnosis or ICD-10 code). The payer may reject them.</div>}
+    </Modal>}
     {edit && <Modal title={`Claim · ${edit.patient} · ${money(edit.amount)}`} onClose={() => setEdit(null)} footer={<><button onClick={() => setEdit(null)}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
       <div className="fields">
         <Field label="Status"><select value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value })}>{(d?.statuses || []).map(s => <option key={s} value={s}>{label[s]}</option>)}</select></Field>

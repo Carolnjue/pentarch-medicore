@@ -687,14 +687,54 @@ module.exports = function commerce(app, H) {
         COALESCE(pt.first_name||' '||pt.last_name, b.customer_name) patient, pt.mrn, pt.sha_number, c.status, c.scheme, c.member_no, c.claim_no, c.submitted_at, c.paid_amount, c.paid_at, c.remittance, c.reason
       FROM payments p JOIN bills b ON b.id=p.bill_id LEFT JOIN patients pt ON pt.id=b.patient_id LEFT JOIN claims c ON c.payment_id=p.id
       WHERE p.method IN ('sha','insurance') AND p.amount>0 ORDER BY p.created_at DESC LIMIT 1000`)
-      .map(r => ({ ...r, status: r.status || 'pending', member_no: r.member_no || r.sha_number || '', age: Math.floor((t - new Date(r.created_at)) / 864e5),
-        outstanding: ['paid', 'rejected'].includes(r.status) ? 0 : r.amount - (r.paid_amount || 0) }));
+      .map(r => {
+        // what the clerk types on the SHA portal or insurer form, and what will get the claim rejected if missing
+        const b = get('SELECT visit_id FROM bills WHERE id=?', r.bill_id);
+        const n = b?.visit_id ? get("SELECT diagnosis, dx_code FROM notes WHERE visit_id=? AND COALESCE(diagnosis,'')!='' ORDER BY id DESC LIMIT 1", b.visit_id) : null;
+        const member = r.member_no || r.sha_number || '';
+        const problems = [];
+        if (!member) problems.push(r.payer === 'sha' ? 'No SHA number' : 'No member number');
+        if (b?.visit_id && !n) problems.push('No diagnosis');
+        else if (n && !n.dx_code) problems.push('No ICD-10 code');
+        return { ...r, status: r.status || 'pending', member_no: member, diagnosis: n?.diagnosis || null, dx_code: n?.dx_code || null, problems,
+          age: Math.floor((t - new Date(r.created_at)) / 864e5), outstanding: ['paid', 'rejected'].includes(r.status) ? 0 : r.amount - (r.paid_amount || 0) };
+      });
     const open = rows.filter(r => r.outstanding > 0);
     const band = (a, b) => open.filter(r => r.age >= a && r.age <= b).reduce((s, r) => s + r.outstanding, 0);
     return { rows, statuses: CLAIM_STATUS, outstanding: open.reduce((s, r) => s + r.outstanding, 0),
       ageing: { d30: band(0, 30), d60: band(31, 60), d90: band(61, 90), older: band(91, 1e6) },
       byPayer: ['sha', 'insurance'].map(p => ({ payer: p, outstanding: open.filter(r => r.payer === p).reduce((s, r) => s + r.outstanding, 0), count: open.filter(r => r.payer === p).length })),
       rejected: rows.filter(r => r.status === 'rejected').reduce((s, r) => s + r.amount, 0) };
+  }));
+  // a whole batch at once: the week's claims sent on the SHA portal, or one remittance that pays many claims
+  app.post('/api/claims/batch', wrap(req => {
+    const { payment_ids = [], action, claim_no, remittance, scheme } = req.body;
+    const ids = [...new Set(payment_ids.map(Number).filter(Boolean))];
+    if (!ids.length) fail('Tick the claims first');
+    if (!['submitted', 'paid'].includes(action)) fail('Choose what to record for these claims');
+    if (action === 'paid' && !String(remittance || '').trim()) fail('Enter the remittance or payment reference');
+    let done = 0;
+    tx(() => {
+      for (const id of ids) {
+        const p = get("SELECT * FROM payments WHERE id=? AND method IN ('sha','insurance')", id);
+        if (!p) fail(`Claim ${id} not found`, 404);
+        const ex = get('SELECT * FROM claims WHERE payment_id=?', p.id);
+        const st = ex?.status || 'pending';
+        if (action === 'submitted' && st !== 'pending') continue;
+        if (action === 'paid' && !['submitted', 'part-paid'].includes(st)) continue;
+        const pt = get('SELECT p.sha_number FROM bills b LEFT JOIN patients p ON p.id=b.patient_id WHERE b.id=?', p.bill_id);
+        const v = action === 'submitted'
+          ? { status: 'submitted', submitted_at: now(), claim_no: ex?.claim_no || (claim_no ? `${claim_no}` : null), paid: ex?.paid_amount ?? null, paid_at: ex?.paid_at ?? null, remittance: ex?.remittance ?? null }
+          : { status: 'paid', submitted_at: ex?.submitted_at, claim_no: ex?.claim_no, paid: p.amount, paid_at: now(), remittance: String(remittance).trim() };
+        if (ex) run('UPDATE claims SET status=?, scheme=COALESCE(?,scheme), claim_no=?, submitted_at=?, paid_amount_c=CAST(ROUND(?*100) AS INTEGER), paid_at=?, remittance=?, by_user=?, updated_at=? WHERE id=?',
+          v.status, scheme || null, v.claim_no, v.submitted_at, v.paid, v.paid_at, v.remittance, userOf(req), now(), ex.id);
+        else run('INSERT INTO claims(payment_id,status,scheme,member_no,claim_no,submitted_at,paid_amount_c,paid_at,remittance,by_user,updated_at) VALUES(?,?,?,?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)',
+          p.id, v.status, scheme || (p.method === 'sha' ? 'SHA' : null), pt?.sha_number || null, v.claim_no, v.submitted_at, v.paid, v.paid_at, v.remittance, userOf(req), now());
+        done++;
+      }
+    });
+    audit(req, `claims batch ${action}: ${done} of ${ids.length}${claim_no ? ' batch ' + claim_no : ''}${remittance ? ' remittance ' + remittance : ''}`, 'claims', null);
+    return { ok: true, updated: done, skipped: ids.length - done };
   }));
   app.post('/api/claims/:paymentId', wrap(req => {
     const p = get("SELECT * FROM payments WHERE id=? AND method IN ('sha','insurance')", req.params.paymentId);

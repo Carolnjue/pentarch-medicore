@@ -1,10 +1,18 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
-import { useData, Modal, Field, PatientPicker, act, Badge, TriageBadge, age, PageHead, Tip, Icon } from '../ui';
+import { useData, Modal, Field, PatientPicker, act, Badge, TriageBadge, age, PageHead, Tip, Icon, toast } from '../ui';
 import { PatientForm } from './Patients';
 
 export default function Queue() {
+  const cx = useContext(ConfigContext);
+  // reception stays on the board to take the next patient; clinical staff go straight into the visit
+  const frontDesk = ['reception', 'cashier'].includes(cx.user?.role);
+  const afterQueue = (v, p) => {
+    if (v.already_open) toast(`Already in the queue as #${v.queue_no}. No second visit was opened.`);
+    else if (frontDesk) toast(`#${v.queue_no}${p ? ` ${p.first_name} ${p.last_name}` : ''} added to the queue`);
+    if (!frontDesk) window.location.hash = '#/visit/' + v.id;
+  };
   const c = useContext(ConfigContext);
   const [list, reload] = useData('/visits');
   const [adding, setAdding] = useState(false);
@@ -48,8 +56,8 @@ export default function Queue() {
         })}
       </div>
       <p className="faint small mt">{done.length} visit{done.length === 1 ? '' : 's'} completed today.</p>
-      {adding && <AddToQueue onClose={() => setAdding(false)} onDone={v => { setAdding(false); reload(); window.location.hash = '#/visit/' + v.id; }} />}
-      {register && <PatientForm startVisit onCancel={() => setRegister(false)} onSaved={(p, v) => { setRegister(false); reload(); if (v) window.location.hash = '#/visit/' + v.id; }} />}
+      {adding && <AddToQueue onClose={() => setAdding(false)} onDone={v => { setAdding(false); reload(); afterQueue(v); }} />}
+      {register && <PatientForm startVisit onCancel={() => setRegister(false)} onSaved={(p, v) => { setRegister(false); reload(); if (v) afterQueue(v, p); }} />}
     </div>
   );
 }
@@ -57,11 +65,11 @@ export default function Queue() {
 function AddToQueue({ onClose, onDone }) {
   const [p, setP] = useState(null);
   const [complaint, setComplaint] = useState('');
-  const go = async () => onDone(await act(() => api.post('/visits', { patient_id: p.id, complaint }), 'Added to queue'));
+  const go = async () => onDone(await act(() => api.post('/visits', { patient_id: p.id, complaint })));
   return <Modal title="Add patient to queue" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={!p} onClick={go}>Add to queue</button></>}>
     {!p ? <PatientPicker onPick={setP} /> : <div className="stack">
       <div className="row"><b>{p.first_name} {p.last_name}</b><span className="faint">{p.mrn}</span><button className="sm right" onClick={() => setP(null)}>Change</button></div>
-      <Field label="Reason for visit"><input autoFocus value={complaint} onChange={e => setComplaint(e.target.value)} placeholder="e.g. Cough for 1 week" /></Field>
+      <Field label="Reason for visit"><input autoFocus value={complaint} onChange={e => setComplaint(e.target.value)} onKeyDown={e => e.key === 'Enter' && go()} placeholder="e.g. Cough for 1 week (Enter adds to the queue)" /></Field>
     </div>}
   </Modal>;
 }

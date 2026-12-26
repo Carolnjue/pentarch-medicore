@@ -214,13 +214,21 @@ function CountSheet({ id, admin, onBack }) {
   const [q, setQ] = useState('');
   const [only, setOnly] = useState('all');
   React.useEffect(() => { api.get('/stock-counts/' + id).then(d => { setSc(d); setVals(Object.fromEntries(d.lines.map(l => [l.id, l.counted ?? '']))); }); }, [id]);
+  // counts save themselves a moment after typing stops, so a power cut or a closed tab loses nothing
+  React.useEffect(() => {
+    if (!sc || sc.status !== 'open') return;
+    const t = setTimeout(() => { if (sc.lines.some(l => String(vals[l.id] ?? '') !== String(l.counted ?? ''))) save(true).catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, [vals]);
   if (!sc) return <div className="card">Loading…</div>;
   const open = sc.status === 'open';
   const dirty = sc.lines.filter(l => String(vals[l.id] ?? '') !== String(l.counted ?? ''));
-  const save = async () => { if (!dirty.length) return; const d = await act(() => api.post(`/stock-counts/${id}/lines`, { lines: dirty.map(l => ({ id: l.id, counted: vals[l.id] })) }), `Saved ${dirty.length} count${dirty.length > 1 ? 's' : ''}`); setSc(d); };
+  const save = async (quiet) => { if (!dirty.length) return sc; const d = await act(() => api.post(`/stock-counts/${id}/lines`, { lines: dirty.map(l => ({ id: l.id, counted: vals[l.id] })) }), quiet ? undefined : `Saved ${dirty.length} count${dirty.length > 1 ? 's' : ''}`); setSc(d); return d; };
   const post = async () => {
-    if (dirty.length) await save();
-    if (!confirm(`Post ${sc.count_no}? Stock will be changed to the counted quantities for every counted line. This cannot be undone.`)) return;
+    const d0 = await save(true);
+    if (!d0.counted) return toast('Nothing has been counted yet. Enter what you find on the shelf first.', true);
+    const left = d0.total - d0.counted;
+    if (!confirm(`Post ${d0.count_no}?\n\n${d0.counted} of ${d0.total} lines counted: ${d0.short_lines} short, ${d0.over_lines} over, value difference ${money(d0.value_diff)} at cost.${left ? `\n${left} line${left > 1 ? 's were' : ' was'} not counted and will stay as they are.` : ''}\n\nStock changes by the differences for the counted lines. This cannot be undone.`)) return;
     const d = await act(() => api.post(`/stock-counts/${id}/post`), 'Stock count posted. Stock levels updated.'); setSc(d);
   };
   const cancel = async () => { if (!confirm('Cancel this count? Nothing will change in stock.')) return; await act(() => api.post(`/stock-counts/${id}/cancel`), 'Count cancelled'); onBack(); };
@@ -234,7 +242,7 @@ function CountSheet({ id, admin, onBack }) {
     w.document.close(); w.print();
   };
   return <div className="stack">
-    <div className="row"><button onClick={onBack}>← All counts</button><h3 style={{ margin: 0 }}>{sc.count_no} · {sc.scope}</h3>
+    <div className="row"><button onClick={async () => { await save(true); onBack(); }}>← All counts</button><h3 style={{ margin: 0 }}>{sc.count_no} · {sc.scope}</h3>
       <Badge tone={sc.status === 'posted' ? 'good' : sc.status === 'open' ? 'warn' : ''}>{sc.status === 'posted' ? `Posted ${fmtDT(sc.posted_at)}` : sc.status === 'open' ? 'Counting' : 'Cancelled'}</Badge>
       <button className="right" onClick={printSheet}>Print count sheet</button></div>
     <div className="grid g4">
@@ -246,19 +254,20 @@ function CountSheet({ id, admin, onBack }) {
     <div className="row">
       <input placeholder="Find item or batch" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 280 }} />
       <div className="seg">{[['all', 'All'], ['todo', 'Not counted'], ['diff', 'Differences']].map(([k, l]) => <button key={k} className={only === k ? 'on' : ''} onClick={() => setOnly(k)}>{l}</button>)}</div>
-      {open && <><button className="right" disabled={!dirty.length} onClick={save}>Save counts{dirty.length ? ` (${dirty.length})` : ''}</button>
+      {open && <><span className="right faint small">{dirty.length ? 'Saving…' : 'All counts saved'}</span>
         {admin ? <button className="primary" onClick={post}>Post count</button> : <span className="muted small">An administrator posts the count</span>}
         {admin && <button className="ghost" onClick={cancel}>Cancel count</button>}</>}
     </div>
     <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
-      <table className="table"><thead><tr><th>Item</th><th>Batch · expiry</th><th>Location</th><th className="num">System</th><th className="num">Counted</th><th className="num">Difference</th></tr></thead>
+      <table className="table countsheet"><thead><tr><th>Item</th><th>Batch · expiry</th><th>Location</th><th className="num">System</th><th className="num">Counted</th><th className="num">Difference</th></tr></thead>
         <tbody>{rows.map(l => { const v = vals[l.id]; const d = v === '' || v == null ? null : Number(v) - l.expected; return <tr key={l.id}>
           <td><b>{l.name}</b>{l.code ? <span className="faint small"> · {l.code}</span> : null}</td>
           <td className="small">{l.batch_no || <span className="faint">No stock on record</span>}{l.expiry ? ` · ${fmtDate(l.expiry)}` : ''}</td>
           <td className="small">{l.location || ''}</td>
           <td className="num">{l.expected_text}</td>
-          <td className="num">{open ? <CountInput l={l} v={v} set={x => setVals({ ...vals, [l.id]: x })} /> : (l.counted_text || '—')}</td>
-          <td className="num" style={{ color: d < 0 ? 'var(--bad)' : d > 0 ? 'var(--good)' : null, fontWeight: d ? 700 : 400 }}>{d == null ? '' : (d > 0 ? '+' : '−') + packText(l, Math.abs(d))}</td>
+          <td className="num">{open ? <span className="row" style={{ justifyContent: 'flex-end', gap: 8, flexWrap: 'nowrap' }}><CountInput l={l} v={v} set={x => setVals(o => ({ ...o, [l.id]: x }))} />
+            <button type="button" className="sm" title="What is on the shelf is what the system shows" disabled={String(v) === String(l.expected)} onClick={() => setVals(o => ({ ...o, [l.id]: String(l.expected) }))}>Matches</button></span> : (l.counted_text || '—')}</td>
+          <td className="num" style={{ color: d < 0 ? 'var(--bad)' : d > 0 ? 'var(--good)' : null, fontWeight: d ? 700 : 400 }}>{d == null ? '' : d === 0 ? <span className="faint">Matches</span> : (d > 0 ? '+' : '−') + packText(l, Math.abs(d))}</td>
         </tr>; })}</tbody></table>
       {!rows.length && <Empty icon="search">No lines match.</Empty>}
     </div>
@@ -273,10 +282,12 @@ function CountInput({ l, v, set }) {
   const loose = has ? Number(v) - packs * ps : '';
   const upd = (p, u) => { if (p === '' && u === '') return set(''); set(String((Number(p) || 0) * ps + (Number(u) || 0))); };
   const box = { width: 70, textAlign: 'right' };
-  if (ps === 1) return <span className="row" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}><input type="number" min="0" inputMode="numeric" value={v ?? ''} onChange={e => set(e.target.value)} style={box} /><span className="small muted">{plu(l.unit)}</span></span>;
+  // Enter jumps to the next box down the sheet, so a count can be typed without the mouse
+  const next = e => { if (e.key !== 'Enter') return; e.preventDefault(); const all = [...document.querySelectorAll('table.countsheet input')]; const i = all.indexOf(e.target); all[i + 1]?.focus(); all[i + 1]?.select?.(); };
+  if (ps === 1) return <span className="row" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}><input type="number" min="0" inputMode="numeric" aria-label={`Counted ${l.name}`} value={v ?? ''} onChange={e => set(e.target.value)} onKeyDown={next} style={box} /><span className="small muted">{plu(l.unit)}</span></span>;
   return <span className="row" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}>
-    <input type="number" min="0" inputMode="numeric" aria-label={l.pack_name + 's'} value={packs} onChange={e => upd(e.target.value, loose)} style={box} /><span className="small muted">{plu(l.pack_name)}</span>
-    <input type="number" min="0" inputMode="numeric" aria-label={l.unit + 's'} value={loose} onChange={e => upd(packs, e.target.value)} style={{ ...box, width: 60 }} /><span className="small muted">{plu(l.unit)}</span>
+    <input type="number" min="0" inputMode="numeric" aria-label={`${l.name} ${plu(l.pack_name)}`} value={packs} onChange={e => upd(e.target.value, loose)} onKeyDown={next} style={box} /><span className="small muted">{plu(l.pack_name)}</span>
+    <input type="number" min="0" inputMode="numeric" aria-label={`${l.name} loose ${plu(l.unit)}`} value={loose} onChange={e => upd(packs, e.target.value)} onKeyDown={next} style={{ ...box, width: 60 }} /><span className="small muted">{plu(l.unit)}</span>
   </span>;
 }
 

@@ -115,7 +115,7 @@ const RULES = [
   ['POST', /^\/pos\/sale$/, ['pharmacist', 'cashier']],
   ['POST', /^\/web-orders\/\d+\/status$/, ['pharmacist', 'cashier']],
   ['POST', /^\/bills\/\d+\//, TILL], ['DELETE', /^\/bills\/\d+\/lines\/\d+$/, TILL],
-  ['POST', /^\/mpesa\//, TILL], ['POST', /^\/claims\/\d+$/, TILL],
+  ['POST', /^\/mpesa\//, TILL], ['POST', /^\/claims\/(\d+|batch)$/, TILL],
   ['POST', /^\/customers/, TILL], ['POST', /^\/expenses$/, ['cashier', 'pharmacist', 'reception']],
   ['POST', /^\/admissions\/\d+\/(note|med|partograph|transfer)$/, CARE],
   ['POST', /^\/admissions\/\d+\/discharge$/, CLIN],
@@ -668,7 +668,7 @@ app.post('/api/visits', wrap(req => {
   const { patient_id, type, complaint } = req.body;
   if (!patient_id) fail('Choose a patient');
   const open = get("SELECT id FROM visits WHERE patient_id=? AND status NOT IN ('closed','admitted') AND type!='IPD'", patient_id);
-  if (open && type !== 'IPD') return get('SELECT * FROM visits WHERE id=?', open.id);
+  if (open && type !== 'IPD') return { ...get('SELECT * FROM visits WHERE id=?', open.id), already_open: true };
   const q = get('SELECT COUNT(*) c FROM visits WHERE substr(created_at,1,10)=?', today()).c + 1;
   const start = type === 'IPD' ? 'waiting_doctor' : cfg().consultation === false ? 'pharmacy' : 'waiting_triage';
   const id = run('INSERT INTO visits(patient_id,type,status,queue_no,complaint,triage_level,created_at) VALUES(?,?,?,?,?,?,?)', patient_id, type || 'OPD', start, q, complaint, 'queue', now()).lastInsertRowid;

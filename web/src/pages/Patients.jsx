@@ -8,7 +8,17 @@ const COUNTIES = ['Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Em
   'Narok', 'Nyamira', 'Nyandarua', 'Nyeri', 'Samburu', 'Siaya', 'Taita-Taveta', 'Tana River', 'Tharaka-Nithi', 'Trans Nzoia', 'Turkana', 'Uasin Gishu', 'Vihiga', 'Wajir', 'West Pokot'];
 
 export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
-  const [p, setP] = useState(initial || { sex: 'F', county: 'Nairobi' });
+  const [p, setP] = useState(initial || { sex: '', county: 'Nairobi' });
+  // possible existing records while the name or phone is typed, so the morning rush does not create duplicates
+  const [similar, setSimilar] = useState([]);
+  React.useEffect(() => {
+    if (initial?.id) return;
+    const ph = (p.phone || '').replace(/\s/g, ''), nm = `${p.first_name || ''} ${p.last_name || ''}`.trim();
+    const q = ph.length >= 6 ? ph : (p.first_name && (p.last_name || '').length >= 2 ? nm : '');
+    if (!q) { setSimilar([]); return; }
+    const t = setTimeout(() => api.get('/patients?q=' + encodeURIComponent(q)).then(l => setSimilar(l.slice(0, 4))).catch(() => {}), 300);
+    return () => clearTimeout(t);
+  }, [p.first_name, p.last_name, p.phone]);
   const [visit, setVisit] = useState(!!startVisit);
   const [complaint, setComplaint] = useState('');
   const [ageY, setAgeY] = useState('');
@@ -22,11 +32,14 @@ export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
   };
   return (
     <Modal title={initial?.id ? 'Edit patient' : 'Register patient'} onClose={onCancel} wide
-      footer={<><button onClick={onCancel}>Cancel</button><button className="primary" disabled={!p.first_name || !p.last_name || !p.dob} onClick={save}>{initial?.id ? 'Save changes' : visit ? 'Register and add to queue' : 'Register'}</button></>}>
+      footer={<><button onClick={onCancel}>Cancel</button><button className="primary" disabled={!p.first_name || !p.last_name || !p.dob || !p.sex} onClick={save}>{initial?.id ? 'Save changes' : visit ? 'Register and add to queue' : 'Register'}</button></>}>
+      {similar.length > 0 && <div className="alert warn small" style={{ marginBottom: 12 }}><b>Already registered?</b> {similar.length === 1 ? 'This looks like' : 'These look like'} an existing patient. Use the record instead of making a second one:
+        <div className="stack" style={{ gap: 4, marginTop: 6 }}>{similar.map(x => <div key={x.id} className="row" style={{ gap: 8 }}><b>{x.first_name} {x.last_name}</b><span className="faint">{x.mrn} · {x.sex} · {age(x.dob)} · {x.phone || 'no phone'}</span>
+          <button type="button" className="sm right" onClick={async () => { let v = null; if (visit) v = await act(() => api.post('/visits', { patient_id: x.id, complaint })); onSaved(x, v); }}>{visit ? 'Use and add to queue' : 'Use this record'}</button></div>)}</div></div>}
       <div className="fields">
         <Field label="First name *"><input value={p.first_name || ''} onChange={e => set('first_name', e.target.value)} autoFocus /></Field>
         <Field label="Last name *"><input value={p.last_name || ''} onChange={e => set('last_name', e.target.value)} /></Field>
-        <Field label="Sex *"><select value={p.sex} onChange={e => set('sex', e.target.value)}><option value="F">Female</option><option value="M">Male</option></select></Field>
+        <Field label="Sex *"><div className="seg" role="radiogroup" aria-label="Sex">{[['F', 'Female'], ['M', 'Male']].map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={p.sex === k} className={p.sex === k ? 'on' : ''} onClick={() => set('sex', k)}>{l}</button>)}</div></Field>
         <Field label="Date of birth *"><input type="date" value={p.dob || ''} max={localDay()} onChange={e => { set('dob', e.target.value); setAgeY(''); }} /></Field>
         <Field label="…or age in years" hint="Estimates date of birth"><input type="number" min="0" max="120" value={ageY} onChange={e => fromAge(e.target.value)} placeholder="e.g. 34" /></Field>
         <Field label="Phone"><input value={p.phone || ''} onChange={e => set('phone', e.target.value)} placeholder="07XX XXX XXX" /></Field>
@@ -48,9 +61,9 @@ export function PatientForm({ initial, onSaved, onCancel, startVisit }) {
       </div>
       {!initial?.id && <div className="stack mt">
         <label className="check"><input type="checkbox" checked={visit} onChange={e => setVisit(e.target.checked)} />Start a visit and add to the queue now</label>
-        {visit && <Field label="Reason for visit"><input value={complaint} onChange={e => setComplaint(e.target.value)} placeholder="e.g. Fever for 2 days" /></Field>}
+        {visit && <Field label="Reason for visit"><input value={complaint} onChange={e => setComplaint(e.target.value)} onKeyDown={e => e.key === 'Enter' && p.first_name && p.last_name && p.dob && p.sex && save()} placeholder="e.g. Fever for 2 days" /></Field>}
       </div>}
-      <p className="faint small mt">By registering, the patient consents to this facility keeping their health records under the Data Protection Act, 2019.</p>
+
     </Modal>
   );
 }

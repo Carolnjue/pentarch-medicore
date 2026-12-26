@@ -186,16 +186,24 @@ export function Logo({ size = 18 }) {
 export function PatientPicker({ onPick, placeholder = 'Search patient by name, phone, MRN or ID number' }) {
   const [q, setQ] = useState('');
   const [list, setList] = useState([]);
+  const [hi, setHi] = useState(0);
   useEffect(() => {
     if (q.length < 2) { setList([]); return; }
-    const h = setTimeout(() => api.get('/patients?q=' + encodeURIComponent(q)).then(setList).catch(() => {}), 200);
+    const h = setTimeout(() => api.get('/patients?q=' + encodeURIComponent(q)).then(l => { setList(l); setHi(0); }).catch(() => {}), 200);
     return () => clearTimeout(h);
   }, [q]);
+  const pick = p => { onPick(p); setQ(''); setList([]); };
+  // keyboard: arrows move, Enter picks, so reception can work without the mouse
+  const keys = e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, list.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter' && list[hi]) { e.preventDefault(); pick(list[hi]); }
+  };
   return (
     <div style={{ position: 'relative' }}>
-      <input value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} autoFocus />
+      <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={keys} placeholder={placeholder} autoFocus aria-label="Find patient" />
       {q.length >= 2 && <div className="dropdown">
-        {list.map(p => <button type="button" key={p.id} className="dd-item" onClick={() => { onPick(p); setQ(''); setList([]); }}>
+        {list.map((p, i) => <button type="button" key={p.id} className={'dd-item' + (i === hi ? ' hi' : '')} onMouseEnter={() => setHi(i)} onClick={() => pick(p)}>
           <b>{p.first_name} {p.last_name}</b> <span className="faint small">{p.mrn} · {p.sex} · {age(p.dob)} · {p.phone}</span>
         </button>)}
         {!list.length && <div className="dd-item faint">No match. Register the patient first.</div>}

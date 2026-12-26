@@ -160,7 +160,7 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 /* ---------- dropdown ---------- */
 .dropdown { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: white; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px rgba(15,23,42,.12); padding: 4px; max-height: 300px; overflow-y: auto; }
 .dd-item { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: none; background: none; padding: 9px 10px; border-radius: 8px; box-shadow: none; font-weight: 400; white-space: normal; }
-.dd-item:hover { background: var(--brand-soft); }
+.dd-item:hover, .dd-item.hi { background: var(--brand-soft); }
 
 /* ---------- queue board ---------- */
 .board { display: grid; gap: 12px; overflow-x: auto; }
@@ -361,3 +361,4 @@ kbd { font-family: var(--mono); background: var(--bg); border: 1px solid var(--l
 .panelentry td, .panelvals td { padding: 6px 10px; }
 .panelentry tr.abn td, .panelvals tr.abn td { background: var(--bad-bg); }
 .panelvals { margin: 0; min-width: 260px; }
+.nowrap { white-space: nowrap; }
