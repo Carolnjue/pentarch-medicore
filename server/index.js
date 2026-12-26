@@ -32,7 +32,11 @@ const pad = (n, w = 6) => String(n).padStart(w, '0');
 const userOf = req => req.user?.name || 'system';
 const wrap = fn => (req, res) => {
   try { const out = fn(req, res); if (out !== undefined) res.json(out); }
-  catch (e) { if (!e.status) console.error(e); res.status(e.status || 400).json({ error: e.message }); }
+  catch (e) {
+    if (!e.status) console.error(e);
+    if (!e.status && e instanceof TypeError) return res.status(404).json({ error: 'That record was not found. Refresh the page and try again.' });
+    res.status(e.status || 400).json({ error: e.message });
+  }
 };
 const fail = (msg, status = 400) => { const e = new Error(msg); e.status = status; throw e; };
 function audit(req, action, entity, id) {
@@ -68,6 +72,53 @@ app.use('/api', (req, res, next) => {
 });
 const adminOnly = (req, res, next) => ['admin', 'superadmin'].includes(req.user.role) ? next() : res.status(403).json({ error: 'Only an administrator can do this' });
 const superOnly = (req, res, next) => req.user.role === 'superadmin' ? next() : res.status(403).json({ error: 'Pentarch super admin only' });
+// ---------- role checks on the server for every write and every clinical read ----------
+// The menu hides pages by role, but that is only convenience: these rules are what actually stop a cashier
+// writing a diagnosis or a receptionist changing stock. Administrators pass every rule.
+const ROLE_NAMES = { admin: 'Administrator', reception: 'Reception', nurse: 'Nurse / midwife', clinician: 'Clinician', lab: 'Lab technician', pharmacist: 'Pharmacist', cashier: 'Cashier' };
+const STAFF_ROLES = Object.keys(ROLE_NAMES);
+const CLIN = ['clinician'], CARE = ['clinician', 'nurse'], LABR = ['lab', 'clinician'], STOCK = ['pharmacist'];
+const TILL = ['cashier', 'reception', 'pharmacist'], FRONT = ['reception', 'nurse', 'clinician', 'pharmacist'];
+const RULES = [
+  ['GET', /^\/patients\/\d+$/, ['reception', 'nurse', 'clinician', 'lab', 'pharmacist']],
+  ['POST', /^\/patients$/, FRONT], ['PUT', /^\/patients\/\d+$/, FRONT],
+  ['POST', /^\/visits$/, FRONT],
+  ['POST', /^\/visits\/\d+\/vitals$/, CARE],
+  ['POST', /^\/visits\/\d+\/(note|lab-orders|imaging-orders|prescriptions|admit)$/, CLIN],
+  ['POST', /^\/visits\/\d+\/procedures$/, CARE],
+  ['DELETE', /^\/prescriptions\/\d+$/, ['clinician', 'pharmacist']],
+  ['POST', /^\/referrals$/, ['clinician', 'nurse', 'reception']],
+  ['GET', /^\/lab\/orders/, ['lab', 'clinician', 'nurse']],
+  ['POST', /^\/lab\/orders\/\d+\/collect$/, ['lab', 'nurse', 'clinician']],
+  ['POST', /^\/lab\/orders\/\d+\/(result|validate)$/, LABR],
+  ['POST', /^\/imaging\/orders\/\d+\/report$/, LABR],
+  ['POST', /^\/items(\/\d+(\/(image|barcode))?)?$/, STOCK], ['PUT', /^\/items\/\d+$/, STOCK], ['DELETE', /^\/items\/\d+\/image$/, STOCK],
+  ['POST', /^\/stock\//, STOCK], ['POST', /^\/purchase-orders/, STOCK], ['POST', /^\/transfers/, STOCK],
+  ['POST', /^\/stock-counts/, STOCK],
+  ['POST', /^\/pharmacy\/dispense\/\d+$/, ['pharmacist', 'nurse', 'clinician']],
+  ['GET', /^\/controlled-register$/, ['pharmacist', 'clinician']],
+  ['POST', /^\/pos\/sale$/, ['pharmacist', 'cashier']],
+  ['POST', /^\/web-orders\/\d+\/status$/, ['pharmacist', 'cashier']],
+  ['POST', /^\/bills\/\d+\//, TILL], ['DELETE', /^\/bills\/\d+\/lines\/\d+$/, TILL],
+  ['POST', /^\/mpesa\//, TILL], ['POST', /^\/claims\/\d+$/, TILL],
+  ['POST', /^\/customers/, TILL], ['POST', /^\/expenses$/, ['cashier', 'pharmacist', 'reception']],
+  ['POST', /^\/admissions\/\d+\/(note|med|partograph|transfer)$/, CARE],
+  ['POST', /^\/admissions\/\d+\/discharge$/, CLIN],
+  ['POST', /^\/wards\/charge$/, ['nurse', 'clinician', 'cashier']],
+  ['POST', /^\/pregnancies/, CARE],
+  ['POST', /^\/appointments/, ['reception', 'nurse', 'clinician', 'pharmacist']],
+  ['GET', /^\/reports\//, ['clinician', 'pharmacist', 'cashier']],
+];
+app.use('/api', (req, res, next) => {
+  const u = req.user;
+  if (!u || ['admin', 'superadmin'].includes(u.role)) return next();
+  const rule = RULES.find(([m, re]) => m === req.method && re.test(req.path));
+  if (!rule) return next();
+  // in a pharmacy the pharmacist also does the consultation, triage and lab requests
+  const mine = [u.role, ...(u.role === 'pharmacist' && cfg().type === 'pharmacy' ? ['clinician', 'nurse'] : [])];
+  if (rule[2].some(r => mine.includes(r))) return next();
+  res.status(403).json({ error: `Your role (${ROLE_NAMES[u.role] || u.role}) cannot do this. Ask an administrator if you need access.` });
+});
 Object.assign(H, { R, wrap, fail, now, adminOnly });
 const LIC = require('./licence')(app, H);
 
@@ -136,6 +187,8 @@ function createBranch(orgId, b, sample) {
 }
 app.post('/api/onboard', wrap(req => {
   const b = req.body;
+  // only the very first set-up on this computer, or Pentarch, may create a new organisation
+  if (req.user && req.user.role !== 'superadmin') fail('Only Pentarch can add a new organisation. To add a branch, use Branches.', 403);
   if (!b.facility_name?.trim() || !b.owner_name?.trim() || !b.phone) fail('Facility name, your name and phone are required');
   if (!PHONE.test(String(b.phone).replace(/\s/g, ''))) fail('Enter a valid Kenyan phone number, e.g. 0712 345 678');
   if (!/^\d{4,8}$/.test(String(b.admin_pin || ''))) fail('Choose a PIN of 4 to 8 digits');
@@ -177,6 +230,8 @@ app.post('/api/org/users', adminOnly, wrap(req => {
   const b = req.body;
   const username = String(b.username || '').toLowerCase().trim().replace(/\s+/g, '');
   if (!b.name || !username || !/^\d{4,8}$/.test(String(b.pin || ''))) fail('Name, username and a 4–8 digit PIN are required');
+  if (!STAFF_ROLES.includes(b.role || 'reception')) fail('Choose a valid role');
+  if (b.branch_id && !R.get('SELECT id FROM branches WHERE id=? AND org_id=?', b.branch_id, orgOf(req))) fail('Choose a branch of this organisation');
   if (R.get('SELECT id FROM users WHERE username=?', username)) fail('That username is taken');
   R.run('INSERT INTO users(org_id,branch_id,name,username,pin_hash,role,created_at) VALUES(?,?,?,?,?,?,?)', orgOf(req), b.branch_id || null, b.name, username, D.hashPin(String(b.pin)), b.role || 'reception', now());
   return { ok: true };
@@ -186,6 +241,9 @@ app.put('/api/org/users/:id', adminOnly, wrap(req => {
   const u = R.get('SELECT * FROM users WHERE id=?', req.params.id);
   if (!u || (req.user.role !== 'superadmin' && u.org_id !== req.user.org_id)) fail('User not found', 404);
   if (u.id === req.user.id && b.active === 0) fail('You cannot deactivate yourself');
+  if (u.role === 'superadmin' || (b.role !== undefined && !STAFF_ROLES.includes(b.role))) fail('Choose a valid role');
+  if (b.branch_id && !R.get('SELECT id FROM branches WHERE id=? AND org_id=?', b.branch_id, u.org_id)) fail('Choose a branch of this organisation');
+  if (u.role === 'admin' && (b.role && b.role !== 'admin' || b.active === 0) && R.get("SELECT COUNT(*) c FROM users WHERE org_id=? AND role='admin' AND active=1", u.org_id).c <= 1) fail('Keep at least one active administrator');
   R.run('UPDATE users SET name=?, role=?, branch_id=?, active=? WHERE id=?', b.name ?? u.name, b.role ?? u.role, b.branch_id === undefined ? u.branch_id : b.branch_id || null, b.active ?? u.active, u.id);
   if (b.pin) { if (!/^\d{4,8}$/.test(String(b.pin))) fail('PIN must be 4 to 8 digits'); R.run('UPDATE users SET pin_hash=? WHERE id=?', D.hashPin(String(b.pin)), u.id); R.run('DELETE FROM sessions WHERE user_id=?', u.id); G.passed(['u:' + u.username]); }
   return { ok: true };
@@ -722,6 +780,8 @@ app.get('/api/lab/orders', wrap(req => {
 app.post('/api/lab/orders/:id/collect', wrap(req => { run("UPDATE lab_orders SET status='collected' WHERE id=? AND status='ordered'", req.params.id); return { ok: true }; }));
 app.post('/api/lab/orders/:id/result', wrap(req => {
   const lo = get('SELECT * FROM lab_orders WHERE id=?', req.params.id);
+  if (!lo) fail('Lab order not found', 404);
+  if (lo.status === 'validated') fail('This result is validated and locked. Ask an administrator to add a corrected result as a new test.');
   const t = get('SELECT * FROM lab_tests WHERE id=?', lo.test_id);
   const p = get('SELECT sex FROM patients WHERE id=?', lo.patient_id);
   const { value, text, comment } = req.body;
@@ -736,8 +796,11 @@ app.post('/api/lab/orders/:id/result', wrap(req => {
 }));
 app.post('/api/lab/orders/:id/validate', wrap(req => {
   const lo = get('SELECT * FROM lab_orders WHERE id=?', req.params.id);
+  if (!lo) fail('Lab order not found', 404);
+  if (lo.status !== 'resulted') fail(lo.status === 'validated' ? 'This result is already validated' : 'Enter the result before validating it');
   if (lo.resulted_by === userOf(req) && lo.mode === 'inhouse' && req.user.role !== 'admin') fail('A second person must validate this result');
   run("UPDATE lab_orders SET status='validated', validated_by=? WHERE id=?", userOf(req), req.params.id);
+  audit(req, 'validate', 'lab_order', lo.id);
   return { ok: true };
 }));
 
@@ -769,19 +832,25 @@ app.post('/api/items', wrap(req => {
 app.put('/api/items/:id', wrap(req => {
   const b = req.body;
   const it = get('SELECT * FROM items WHERE id=?', req.params.id);
+  if (!it) fail('Item not found', 404);
+  for (const k of ['price', 'pack_price', 'cost']) if (b[k] !== undefined && !(Number(b[k]) >= 0)) fail('Prices must be zero or more');
+  if (Number(b.price ?? it.price) !== it.price || Number(b.pack_price ?? it.pack_price) !== it.pack_price)
+    run('INSERT INTO price_changes(item_id,old_price,new_price,old_pack_price,new_pack_price,cost,reason,by_user,created_at) VALUES(?,?,?,?,?,?,?,?,?)', it.id, it.price, Number(b.price ?? it.price), it.pack_price, Number(b.pack_price ?? it.pack_price), it.cost, 'Edited on item', userOf(req), now());
   run('UPDATE items SET name=?, price=?, pack_price=?, cost=?, reorder_level=?, rx_only=?, controlled=?, web=?, sell_loose=?, shop_cat=?, description=?, barcode=? WHERE id=?',
     b.name ?? it.name, Number(b.price ?? it.price), Number(b.pack_price ?? it.pack_price), Number(b.cost ?? it.cost), Number(b.reorder_level ?? it.reorder_level),
     !!(b.rx_only ?? it.rx_only), !!(b.controlled ?? it.controlled), !!(b.web ?? it.web), !!(b.sell_loose ?? it.sell_loose), b.shop_cat ?? it.shop_cat, b.description ?? it.description, b.barcode ?? it.barcode, it.id);
   return { ok: true };
 }));
 app.post('/api/items/:id/image', wrap(req => {
+  const itemId = Number(req.params.id);
+  if (!Number.isInteger(itemId) || !get('SELECT id FROM items WHERE id=?', itemId)) fail('Item not found', 404);
   const m = String(req.body.dataUrl || '').match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/);
   if (!m) fail('Upload a PNG, JPG or WebP image');
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 3e6) fail('Image is too large (max 3 MB)');
-  const name = `b${req.branch.id}-i${req.params.id}-${Date.now()}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+  const name = `b${Number(req.branch.id)}-i${itemId}-${Date.now()}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
   fs.writeFileSync(path.join(D.UPLOAD_DIR, name), buf);
-  run('UPDATE items SET image=? WHERE id=?', '/uploads/' + name, req.params.id);
+  run('UPDATE items SET image=? WHERE id=?', '/uploads/' + name, itemId);
   return { image: '/uploads/' + name };
 }));
 app.delete('/api/items/:id/image', wrap(req => { run('UPDATE items SET image=NULL WHERE id=?', req.params.id); return { ok: true }; }));
@@ -818,6 +887,7 @@ app.post('/api/stock/adjust', wrap(req => {
   const diff = Number(new_qty) - b.qty;
   run('UPDATE batches SET qty=? WHERE id=?', Number(new_qty), batch_id);
   run('INSERT INTO stock_moves(item_id,batch_id,qty,type,ref,by_user,created_at) VALUES(?,?,?,?,?,?,?)', b.item_id, batch_id, diff, 'adjust', reason || 'Stock take', userOf(req), now());
+  audit(req, `stock adjust ${diff > 0 ? '+' : ''}${diff} (${reason || 'stock take'})`, 'batch', b.id);
   return { ok: true };
 }));
 app.get('/api/pharmacy/queue', wrap(() => {
@@ -898,6 +968,9 @@ app.get('/api/web-orders', wrap(() => all('SELECT * FROM web_orders ORDER BY cre
 app.post('/api/web-orders/:id/status', wrap(req => {
   const o = get('SELECT * FROM web_orders WHERE id=?', req.params.id);
   const { status, payment, reference } = req.body;
+  if (!o) fail('Order not found', 404);
+  if (!['new', 'awaiting_review', 'confirmed', 'fulfilled', 'cancelled'].includes(status)) fail('Unknown status');
+  if (['fulfilled', 'cancelled'].includes(o.status)) fail(`This order is already ${o.status}`);
   if (status === 'fulfilled') {
     tx(() => {
       const billId = run('INSERT INTO bills(customer_name,payer,status,created_at) VALUES(?,?,?,?)', o.name + ' (web order)', 'cash', 'open', now()).lastInsertRowid;
@@ -933,7 +1006,14 @@ app.post('/api/bills/:id/lines', wrap(req => {
   if (b.status !== 'open') fail('Bill is closed');
   const l = req.body;
   if (l.ref_table === 'items' && l.ref_id) tx(() => saleLine(b.id, { item_id: l.ref_id, qty: l.qty || 1, mode: l.mode, rx_ref: l.rx_ref || (b.visit_id ? 'visit ' + b.visit_id : null) }, req, 'BILL-'));
-  else addLine(b.id, l.description, l.kind || 'other', l.ref_table, l.ref_id, Number(l.qty) || 1, Number(l.unit_price) || 0, userOf(req));
+  else {
+    // discounts and refunds have their own steps with a supervisor PIN; a manual line can only add a charge
+    if (!String(l.description || '').trim()) fail('Describe the charge');
+    if (!(Number(l.unit_price) > 0) || !(Number(l.qty || 1) > 0)) fail('Enter a price and quantity above zero. Use Discount for reductions.');
+    if (['discount', 'refund'].includes(l.kind)) fail('Use Discount for reductions');
+    addLine(b.id, String(l.description).trim(), l.kind || 'other', null, null, Number(l.qty) || 1, Number(l.unit_price), userOf(req));
+    audit(req, `manual charge ${l.description} KES ${Number(l.qty || 1) * Number(l.unit_price)}`, 'bill', b.id);
+  }
   return receipt(b.id);
 }));
 app.delete('/api/bills/:id/lines/:lineId', wrap(req => {
@@ -974,6 +1054,7 @@ app.post('/api/bills/:id/checkout', wrap(req => {
   const b = get('SELECT * FROM bills WHERE id=?', req.params.id);
   const t = billTotals(b.id);
   if (t.balance > 0.01 && !req.body.credit) fail(`Balance of KES ${t.balance} is unpaid`);
+  if (req.body.credit && t.balance > 0.01) { const by = H.supervisor(req, req.body.pin); audit(req, `bill on credit KES ${t.balance} approved by ${by}`, 'bill', b.id); }
   if (req.body.credit) run("UPDATE bills SET status='credit', receipt_no=?, closed_at=? WHERE id=?", 'INV' + pad(b.id), now(), b.id);
   else if (b.status === 'open') run("UPDATE bills SET status='paid', receipt_no=?, closed_at=? WHERE id=?", 'RCT' + pad(b.id), now(), b.id);
   if (b.visit_id) { const v = get('SELECT * FROM visits WHERE id=?', b.visit_id); if (v.status !== 'admitted') run("UPDATE visits SET status='closed', closed_at=? WHERE id=?", now(), v.id); }
@@ -982,6 +1063,7 @@ app.post('/api/bills/:id/checkout', wrap(req => {
 app.post('/api/bills/:id/settle-credit', wrap(req => {
   const b = get('SELECT * FROM bills WHERE id=?', req.params.id);
   const { method, amount, reference } = req.body;
+  if (!b || b.status !== 'credit') fail('Only a bill on credit can be settled here');
   if (!(Number(amount) > 0)) fail('Enter an amount');
   run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at,shift_id) VALUES(?,?,?,?,?,?,?)', b.id, method, Math.min(Number(amount), billTotals(b.id).balance), reference, userOf(req), now(), shiftOf(req));
   if (billTotals(b.id).balance <= 0.01) run("UPDATE bills SET status='paid' WHERE id=?", b.id);
@@ -1082,6 +1164,7 @@ app.post('/api/admissions/:id/med', wrap(req => {
 app.post('/api/admissions/:id/transfer', wrap(req => {
   if (!req.body.bed_id) fail('Choose a bed');
   if (get("SELECT id FROM admissions WHERE bed_id=? AND status='admitted'", req.body.bed_id)) fail('That bed is occupied');
+  if (!get("SELECT id FROM admissions WHERE id=? AND status='admitted'", req.params.id)) fail('This patient is not admitted');
   run('UPDATE admissions SET bed_id=? WHERE id=?', req.body.bed_id, req.params.id);
   run('INSERT INTO nursing_notes(admission_id,note,by_user,created_at) VALUES(?,?,?,?)', req.params.id, 'Transferred to bed ' + get('SELECT label FROM beds WHERE id=?', req.body.bed_id).label, userOf(req), now());
   return { ok: true };
@@ -1102,6 +1185,7 @@ function postBedCharges(user) {
 app.post('/api/wards/charge', wrap(req => ({ posted: postBedCharges(userOf(req)) })));
 app.post('/api/admissions/:id/discharge', wrap(req => {
   const a = get('SELECT * FROM admissions WHERE id=?', req.params.id);
+  if (!a || a.status !== 'admitted') fail('This patient is not admitted');
   if (!req.body.summary) fail('Write the discharge summary');
   postBedCharges(userOf(req));
   run("UPDATE admissions SET status='discharged', discharged_at=?, discharge_summary=? WHERE id=?", now(), req.body.summary, a.id);
@@ -1322,5 +1406,5 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  This computer:  http://localhost:${PORT}`);
   for (const a of lanAddresses()) console.log(`  Other devices:  ${a}`);
   console.log(`  Facility site:  http://localhost:${PORT}/site`);
-  console.log('  Pentarch super admin: username "pentarch", PIN 2026 (change MEDICORE_SUPER_PIN)\n');
+  console.log(process.env.MEDICORE_SUPER_PIN ? '  Pentarch support sign-in: set by MEDICORE_SUPER_PIN\n' : `  Pentarch support sign-in: see ${D.SUPPORT_FILE}\n`);
 });

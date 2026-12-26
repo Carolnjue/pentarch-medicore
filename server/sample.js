@@ -1,4 +1,5 @@
 // Pentarch MediCore - realistic sample data for demos and training.
+const { iso } = require('./db');
 // Clear it from Settings -> Data before a facility goes live.
 
 const FIRST_F = ['Wanjiku', 'Achieng', 'Mwende', 'Amina', 'Faith', 'Grace', 'Njeri', 'Akinyi', 'Wairimu', 'Chebet', 'Nafula', 'Zawadi', 'Halima', 'Mercy', 'Esther', 'Joy', 'Nyokabi', 'Moraa', 'Atieno', 'Kerubo', 'Saida', 'Jebet'];
@@ -13,9 +14,9 @@ const between = (a, b) => a + rnd() * (b - a);
 
 // hour is East Africa Time; times today are never in the future
 function daysAgo(n, hour = 9) {
-  const d = new Date(); d.setUTCDate(d.getUTCDate() - n); d.setUTCHours(hour - 3, Math.floor(rnd() * 59), 0, 0);
-  if (d > new Date()) return new Date(Date.now() - (5 + rnd() * 40) * 60e3).toISOString();
-  return d.toISOString();
+  const d = new Date(); d.setDate(d.getDate() - n); d.setHours(hour, Math.floor(rnd() * 59), 0, 0);
+  if (d > new Date()) return iso(new Date(Date.now() - (5 + rnd() * 40) * 60e3));
+  return iso(d);
 }
 
 // Age-appropriate acute presentations: [complaint, diagnosis, code, labs [[code, value]], rx [[code, qty, dose, freq, days]]]
@@ -108,7 +109,7 @@ function seedSample(D, cfg) {
   const ages = [0.4, 0.9, 1.5, 2, 3, 4, 6, 8, 10, 12, 15, 17, 19, 22, 24, 27, 29, 31, 34, 37, 40, 44, 48, 52, 57, 63, 68, 72, 76, 81];
   ages.forEach((a, k) => {
     const sex = k % 2 ? 'M' : 'F';
-    const dob = new Date(Date.now() - a * 365.25 * 864e5).toISOString().slice(0, 10);
+    const dob = iso(new Date(Date.now() - a * 365.25 * 864e5)).slice(0, 10);
     const chronic = a > 45 ? pick(['Hypertension', 'Type 2 diabetes', '', 'Hypertension', 'Arthritis', '']) : a > 18 && rnd() < 0.15 ? pick(['Asthma', 'Epilepsy', 'HIV - on ART']) : '';
     const allergy = rnd() < 0.12 ? pick(['Penicillin', 'Sulfa drugs', 'Aspirin', 'Peanuts']) : '';
     const p = [sex === 'F' ? pick(FIRST_F) : pick(FIRST_M), pick(LAST), sex, dob, pick(COUNTIES), allergy, chronic];
@@ -134,7 +135,7 @@ function seedSample(D, cfg) {
       const flag = t.kind === 'numeric' ? (val < t.ref_low ? 'L' : val > t.ref_high ? 'H' : 'N') : (t.abnormal_text && String(val).startsWith(t.abnormal_text) ? 'A' : 'N');
       const lo = run(`INSERT INTO lab_orders(visit_id,patient_id,test_id,mode,status,result_value,result_text,flag,resulted_by,validated_by,billed,created_at,resulted_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`, v, pid, t.id, t.outsourced_only ? 'outsourced' : 'inhouse', 'validated',
-        t.kind === 'numeric' ? val : null, t.kind === 'numeric' ? null : val, flag, 'Lab Tech Samuel Kibet', 'Dr. Peter Maina', at, new Date(new Date(at).getTime() + (15 + Math.floor(Math.random() * 75)) * 60e3).toISOString()).lastInsertRowid;
+        t.kind === 'numeric' ? val : null, t.kind === 'numeric' ? null : val, flag, 'Lab Tech Samuel Kibet', 'Dr. Peter Maina', at, iso(new Date(new Date(at).getTime() + (15 + Math.floor(Math.random() * 75)) * 60e3))).lastInsertRowid;
       if (!t.outsourced_only) line(bill, t.name, 'lab', 'lab_orders', lo, 1, t.price, at);
     }
     for (const [c, qty, dose, freq, days] of rx) {
@@ -158,7 +159,7 @@ function seedSample(D, cfg) {
     if (have < units * 3) {
       const it = get('SELECT * FROM items WHERE id=?', itemId);
       const add = Math.max(units * 10, (it.pack_size > 1 ? it.pack_size : 1) * 6);
-      const exp = new Date(new Date(at).getTime() + 500 * 864e5).toISOString().slice(0, 10);
+      const exp = iso(new Date(new Date(at).getTime() + 500 * 864e5)).slice(0, 10);
       const nb = run('INSERT INTO batches(item_id,batch_no,expiry,qty,cost,supplier,received_at) VALUES(?,?,?,?,?,?,?)', itemId, 'R' + itemId + String(at).slice(5, 10).replace('-', ''), exp, add, it.cost, 'Dawa Ltd', at).lastInsertRowid;
       run('INSERT INTO stock_moves(item_id,batch_id,qty,type,ref,by_user,created_at) VALUES(?,?,?,?,?,?,?)', itemId, nb, add, 'receive', 'GRN restock', 'system', at);
     }
@@ -240,7 +241,7 @@ function seedSample(D, cfg) {
 
   // ---------- today's live queue ----------
   const live = (pid, status, complaint, q, level = 'queue') => {
-    const at = new Date(Date.now() - (150 - q * 22) * 60e3).toISOString();
+    const at = iso(new Date(Date.now() - (150 - q * 22) * 60e3));
     const v = run('INSERT INTO visits(patient_id,type,status,queue_no,complaint,triage_level,created_at) VALUES(?,?,?,?,?,?,?)', pid, 'OPD', status, q, complaint, level, at).lastInsertRowid;
     run('INSERT INTO bills(visit_id,patient_id,payer,status,created_at) VALUES(?,?,?,?,?)', v, pid, 'cash', 'open', at);
     return v;
@@ -251,13 +252,13 @@ function seedSample(D, cfg) {
   live(kid.id, 'waiting_triage', 'High fever and convulsion at home', 2, 'emergency');
   const v2 = live(ids[3], 'waiting_doctor', 'Follow-up: cough not resolving', 3, 'priority');
   run('INSERT INTO vitals(visit_id,patient_id,temp,sys,dia,pulse,resp,spo2,weight,height,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-    v2, ids[3], 37.6, 120, 78, 90, 20, 97, 65.5, 178, 'Nurse Jane Akinyi', new Date(Date.now() - 80 * 60e3).toISOString());
+    v2, ids[3], 37.6, 120, 78, 90, 20, 97, 65.5, 178, 'Nurse Jane Akinyi', iso(new Date(Date.now() - 80 * 60e3)));
   const v3 = live(ids[7], 'in_lab', 'Fever, chills', 4);
   run('INSERT INTO vitals(visit_id,patient_id,temp,sys,dia,pulse,resp,spo2,weight,height,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-    v3, ids[7], 38.4, 122, 80, 102, 20, 98, 80, 180, 'Nurse Jane Akinyi', new Date(Date.now() - 60 * 60e3).toISOString());
+    v3, ids[7], 38.4, 122, 80, 102, 20, 98, 80, 180, 'Nurse Jane Akinyi', iso(new Date(Date.now() - 60 * 60e3)));
   for (const c of ['MPS', 'HB']) {
     const t = test(c);
-    const lo = run('INSERT INTO lab_orders(visit_id,patient_id,test_id,mode,status,billed,created_at) VALUES(?,?,?,?,?,1,?)', v3, ids[7], t.id, 'inhouse', 'ordered', new Date(Date.now() - 50 * 60e3).toISOString()).lastInsertRowid;
+    const lo = run('INSERT INTO lab_orders(visit_id,patient_id,test_id,mode,status,billed,created_at) VALUES(?,?,?,?,?,1,?)', v3, ids[7], t.id, 'inhouse', 'ordered', iso(new Date(Date.now() - 50 * 60e3))).lastInsertRowid;
     line(billOf(v3), t.name, 'lab', 'lab_orders', lo, 1, t.price, now());
   }
   if (cons.price > 0) line(billOf(v3), cons.name, 'consultation', 'services', cons.id, 1, cons.price, now());
@@ -283,20 +284,20 @@ function seedSample(D, cfg) {
     const lmp = addDays(now(), -7 * 28);
     const preg = run('INSERT INTO pregnancies(patient_id,lmp,edd,gravida,parity,status,created_at) VALUES(?,?,?,?,?,?,?)', ids[8], lmp, addDays(lmp, 280), 2, 1, 'active', daysAgo(150)).lastInsertRowid;
     [[12, null, null, 'Booking visit. Profile tests done.'], [20, 20, 148, 'IPTp dose 1 given'], [24, 24, 144, 'Well'], [26, 26, 142, 'IPTp dose 2 given']].forEach(([w, fh, fhr, note]) => {
-      const at = new Date(new Date(lmp).getTime() + w * 7 * 864e5 + 7 * 3600e3).toISOString();
+      const at = iso(new Date(new Date(lmp).getTime() + w * 7 * 864e5 + 7 * 3600e3));
       const v = run('INSERT INTO visits(patient_id,type,status,queue_no,complaint,created_at,closed_at) VALUES(?,?,?,?,?,?,?)', ids[8], 'ANC', 'closed', 0, 'ANC visit', at, at).lastInsertRowid;
       run('INSERT INTO anc_visits(pregnancy_id,visit_id,gest_weeks,fundal_height,fhr,presentation,notes,created_at) VALUES(?,?,?,?,?,?,?,?)', preg, v, w, fh, fhr, w > 24 ? 'Cephalic' : '', note, at);
       run('INSERT INTO vitals(visit_id,patient_id,temp,sys,dia,pulse,weight,height,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', v, ids[8], 36.7, Math.round(110 + w / 4), 70, 84, +(62 + w * 0.35).toFixed(1), 167, 'Midwife Rose Chebet', at);
       if (w === 12) for (const [c, val] of [['HB', 11.8], ['BGRP', 'O+'], ['VDRL', 'Non-reactive'], ['HIV', 'Non-reactive'], ['URI', 'Normal']]) {
         const t = test(c);
         run(`INSERT INTO lab_orders(visit_id,patient_id,test_id,mode,status,result_value,result_text,flag,resulted_by,validated_by,billed,created_at,resulted_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`,
-          v, ids[8], t.id, 'inhouse', 'validated', typeof val === 'number' ? val : null, typeof val === 'number' ? null : val, typeof val === 'number' && val < 11 ? 'L' : 'N', 'Lab Tech Samuel Kibet', 'Dr. Peter Maina', at, new Date(new Date(at).getTime() + (15 + Math.floor(Math.random() * 75)) * 60e3).toISOString());
+          v, ids[8], t.id, 'inhouse', 'validated', typeof val === 'number' ? val : null, typeof val === 'number' ? null : val, typeof val === 'number' && val < 11 ? 'L' : 'N', 'Lab Tech Samuel Kibet', 'Dr. Peter Maina', at, iso(new Date(new Date(at).getTime() + (15 + Math.floor(Math.random() * 75)) * 60e3)));
       }
     });
     const lmp2 = addDays(now(), -7 * 39);
     const preg2 = run('INSERT INTO pregnancies(patient_id,lmp,edd,gravida,parity,status,created_at) VALUES(?,?,?,?,?,?,?)', ids[2], lmp2, addDays(lmp2, 280), 1, 0, 'active', daysAgo(200)).lastInsertRowid;
     [[14, null, null], [22, 22, 150], [28, 28, 146], [34, 33, 140], [38, 37, 138]].forEach(([w, fh, fhr]) => {
-      const at = new Date(new Date(lmp2).getTime() + w * 7 * 864e5 + 7 * 3600e3).toISOString();
+      const at = iso(new Date(new Date(lmp2).getTime() + w * 7 * 864e5 + 7 * 3600e3));
       const v = run('INSERT INTO visits(patient_id,type,status,queue_no,complaint,created_at,closed_at) VALUES(?,?,?,?,?,?,?)', ids[2], 'ANC', 'closed', 0, 'ANC visit', at, at).lastInsertRowid;
       run('INSERT INTO anc_visits(pregnancy_id,visit_id,gest_weeks,fundal_height,fhr,presentation,notes,created_at) VALUES(?,?,?,?,?,?,?,?)', preg2, v, w, fh, fhr, w > 30 ? 'Cephalic' : '', 'Normal', at);
     });
@@ -314,9 +315,9 @@ function seedSample(D, cfg) {
     const img = (pid, name, hoursAgo, report) => {
       const s = study(name); if (!s) return;
       const v = get('SELECT id FROM visits WHERE patient_id=? ORDER BY id DESC LIMIT 1', pid)?.id; if (!v) return;
-      const at = new Date(Date.now() - hoursAgo * 3600e3).toISOString();
+      const at = iso(new Date(Date.now() - hoursAgo * 3600e3));
       const id = run('INSERT INTO imaging_orders(visit_id,patient_id,study_id,mode,partner,status,report,billed,created_at,reported_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-        v, pid, s.id, inhouse ? 'inhouse' : 'outsourced', inhouse ? null : 'Plaza Imaging Centre', report ? 'reported' : inhouse ? 'ordered' : 'sent_out', report, inhouse ? 1 : 0, at, report ? new Date(Date.now() - (hoursAgo - 2) * 3600e3).toISOString() : null).lastInsertRowid;
+        v, pid, s.id, inhouse ? 'inhouse' : 'outsourced', inhouse ? null : 'Plaza Imaging Centre', report ? 'reported' : inhouse ? 'ordered' : 'sent_out', report, inhouse ? 1 : 0, at, report ? iso(new Date(Date.now() - (hoursAgo - 2) * 3600e3)) : null).lastInsertRowid;
       if (inhouse) { const bill = get('SELECT id FROM bills WHERE visit_id=? ORDER BY id DESC LIMIT 1', v)?.id; if (bill) line(bill, s.name, 'imaging', 'imaging_orders', id, 1, s.price, at); }
     };
     img(ids[10], 'Chest X-ray', 28, 'Right lower lobe consolidation with air bronchograms. No effusion. Heart size normal. Impression: right lower lobe pneumonia.');
@@ -325,7 +326,7 @@ function seedSample(D, cfg) {
   }
   if (cfg.admissions) {
     const admit = (pid, reason, wardName, hoursAgo, payer = 'sha') => {
-      const at = new Date(Date.now() - hoursAgo * 3600e3).toISOString();
+      const at = iso(new Date(Date.now() - hoursAgo * 3600e3));
       const v = run('INSERT INTO visits(patient_id,type,status,queue_no,complaint,created_at) VALUES(?,?,?,?,?,?)', pid, 'IPD', 'admitted', 0, reason, at).lastInsertRowid;
       const bill = run('INSERT INTO bills(visit_id,patient_id,payer,status,created_at) VALUES(?,?,?,?,?)', v, pid, payer, 'open', at).lastInsertRowid;
       const bed = get(`SELECT b.id, w.daily_rate, w.name FROM beds b JOIN wards w ON w.id=b.ward_id WHERE w.name LIKE ? AND b.id NOT IN
@@ -348,27 +349,27 @@ function seedSample(D, cfg) {
     line(pn.bill, cef.name, 'drug', 'prescriptions', prx, 2, cef.price, daysAgo(1));
     // ward chart: observations every few hours and the doses given so far
     [[26, 39.1, 132, 38, 92], [20, 38.6, 126, 34, 93], [14, 38.0, 118, 30, 95], [8, 37.6, 112, 28, 96]].forEach(([h, t, pu, r, sp]) =>
-      run('INSERT INTO vitals(visit_id,patient_id,temp,pulse,resp,spo2,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?)', pn.v, ids[10], t, pu, r, sp, 'Nurse Jane Akinyi', new Date(Date.now() - h * 3600e3).toISOString()));
-    run('INSERT INTO med_admin(admission_id,prescription_id,status,reason,by_user,at) VALUES(?,?,?,?,?,?)', pn.a, prx, 'given', null, 'Nurse Jane Akinyi', new Date(Date.now() - 24 * 3600e3).toISOString());
+      run('INSERT INTO vitals(visit_id,patient_id,temp,pulse,resp,spo2,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?)', pn.v, ids[10], t, pu, r, sp, 'Nurse Jane Akinyi', iso(new Date(Date.now() - h * 3600e3))));
+    run('INSERT INTO med_admin(admission_id,prescription_id,status,reason,by_user,at) VALUES(?,?,?,?,?,?)', pn.a, prx, 'given', null, 'Nurse Jane Akinyi', iso(new Date(Date.now() - 24 * 3600e3)));
     const pcm = item('PCMSYR') || item('PCM500');
     if (pcm) { const p2 = run(`INSERT INTO prescriptions(visit_id,patient_id,item_id,dose,frequency,days,qty,status,billed,prescriber,created_at,dispensed_at) VALUES(?,?,?,?,?,?,?,?,1,?,?,?)`,
       pn.v, ids[10], pcm.id, pcm.unit === 'bottle' ? '10ml' : '500mg', 'TDS', 3, 1, 'dispensed', 'Dr. Peter Maina', daysAgo(1), daysAgo(1)).lastInsertRowid;
       line(pn.bill, pcm.name, 'drug', 'prescriptions', p2, 1, pcm.pack_price || pcm.price, daysAgo(1));
-      [22, 14, 6].forEach((h, i) => run('INSERT INTO med_admin(admission_id,prescription_id,status,reason,by_user,at) VALUES(?,?,?,?,?,?)', pn.a, p2, i === 1 ? 'refused' : 'given', i === 1 ? 'Child asleep, temperature 37.6' : null, 'Nurse Jane Akinyi', new Date(Date.now() - h * 3600e3).toISOString())); }
+      [22, 14, 6].forEach((h, i) => run('INSERT INTO med_admin(admission_id,prescription_id,status,reason,by_user,at) VALUES(?,?,?,?,?,?)', pn.a, p2, i === 1 ? 'refused' : 'given', i === 1 ? 'Child asleep, temperature 37.6' : null, 'Nurse Jane Akinyi', iso(new Date(Date.now() - h * 3600e3)))); }
     if (labour) {
       [[4, 140, 3], [5, 138, 3], [6, 142, 4], [7, 136, 4]].forEach(([cm, fhr, ctx], i) => run(
         'INSERT INTO partograph(admission_id,at,dilation,fhr,contractions,descent,sys,dia,by_user) VALUES(?,?,?,?,?,?,?,?,?)',
-        labour.a, new Date(Date.now() - (5 - i) * 3600e3).toISOString(), cm, fhr, ctx, 4 - i, 118, 76, 'Midwife Rose Chebet'));
+        labour.a, iso(new Date(Date.now() - (5 - i) * 3600e3)), cm, fhr, ctx, 4 - i, 118, 76, 'Midwife Rose Chebet'));
       run('INSERT INTO vitals(visit_id,patient_id,temp,sys,dia,pulse,resp,spo2,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', labour.v, ids[2], 36.9, 118, 76, 88, 18, 99, 'Midwife Rose Chebet', daysAgo(0, 7));
     }
     const htn = admit(ids[9], 'Uncontrolled hypertension - observation', 'General', 50, 'cash');
     [[48, 182, 108], [36, 170, 102], [24, 158, 98], [12, 150, 94], [3, 146, 92]].forEach(([h, sy, di]) =>
-      run('INSERT INTO vitals(visit_id,patient_id,sys,dia,pulse,temp,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?)', htn.v, ids[9], sy, di, 84, 36.7, 'Nurse Jane Akinyi', new Date(Date.now() - h * 3600e3).toISOString()));
+      run('INSERT INTO vitals(visit_id,patient_id,sys,dia,pulse,temp,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?)', htn.v, ids[9], sy, di, 84, 36.7, 'Nurse Jane Akinyi', iso(new Date(Date.now() - h * 3600e3))));
     for (const [code, dose, fr] of [['AML10', '10mg', 'OD'], ['LOS50', '50mg', 'OD']]) { const it = item(code); if (!it) continue;
       const rx = run(`INSERT INTO prescriptions(visit_id,patient_id,item_id,dose,frequency,days,qty,status,billed,prescriber,created_at,dispensed_at) VALUES(?,?,?,?,?,?,?,?,1,?,?,?)`,
         htn.v, ids[9], it.id, dose, fr, 5, 5, 'dispensed', 'Dr. Peter Maina', daysAgo(2), daysAgo(2)).lastInsertRowid;
       line(htn.bill, it.name, 'drug', 'prescriptions', rx, 5, it.price, daysAgo(2));
-      [46, 22].forEach(h => run('INSERT INTO med_admin(admission_id,prescription_id,status,reason,by_user,at) VALUES(?,?,?,?,?,?)', htn.a, rx, 'given', null, 'Nurse Jane Akinyi', new Date(Date.now() - h * 3600e3).toISOString())); }
+      [46, 22].forEach(h => run('INSERT INTO med_admin(admission_id,prescription_id,status,reason,by_user,at) VALUES(?,?,?,?,?,?)', htn.a, rx, 'given', null, 'Nurse Jane Akinyi', iso(new Date(Date.now() - h * 3600e3)))); }
   }
 
   // ---------- referrals, appointments, web orders ----------

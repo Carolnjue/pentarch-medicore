@@ -186,6 +186,7 @@ module.exports = function commerce(app, H) {
     const ph = String(phone).replace(/\s/g, '');
     if (!H.PHONE.test(ph)) fail('Enter a valid Kenyan phone number');
     if (get('SELECT id FROM customers WHERE phone=?', ph)) fail('A customer with that phone already exists');
+    if (Number(credit_limit) > 0 && !['admin', 'superadmin'].includes(req.user.role)) fail('Only an administrator can give a customer credit. Save the customer without a limit and ask them.', 403);
     const id = run('INSERT INTO customers(name,phone,credit_limit,notes,created_at) VALUES(?,?,?,?,?)', name.trim(), ph, Number(credit_limit) || 0, notes, now()).lastInsertRowid;
     return get('SELECT * FROM customers WHERE id=?', id);
   }));
@@ -486,7 +487,8 @@ module.exports = function commerce(app, H) {
         if (l.counted == null || l.counted === l.expected) continue;
         const diff = l.counted - l.expected;
         let batchId = l.batch_id;
-        if (batchId) run('UPDATE batches SET qty=? WHERE id=?', l.counted, batchId);
+        // apply the difference, not the count itself, so sales made while the count was open are not undone
+        if (batchId) run('UPDATE batches SET qty=MAX(0, qty+?) WHERE id=?', diff, batchId);
         else {
           // stock found that the system did not have: book it as a new batch at current cost, expiry unknown (one year)
           const exp = new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10);

@@ -13,9 +13,25 @@ const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 for (const d of [DATA_DIR, BR_DIR, UPLOAD_DIR]) fs.mkdirSync(d, { recursive: true });
 
 const clean = p => p.map(x => x === undefined || x === '' ? null : typeof x === 'boolean' ? (x ? 1 : 0) : x);
-const now = () => new Date().toISOString();
-const addDays = (iso, n) => { const d = new Date(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const dateOnly = d => new Date(d).toISOString().slice(0, 10);
+// All times are stored in the facility's local time with its offset (e.g. 2026-12-26T08:15:00.000+03:00), so
+// "today", shift days and monthly MOH reports follow the Kenyan calendar day rather than UTC.
+// The time zone comes from MEDICORE_TZ (default Africa/Nairobi), set in index.js before anything loads.
+const p2 = n => String(Math.abs(Math.trunc(n))).padStart(2, '0');
+function iso(d = new Date()) {
+  d = new Date(d);
+  const off = -d.getTimezoneOffset();
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')}${off >= 0 ? '+' : '-'}${p2(off / 60)}:${p2(off % 60)}`;
+}
+const dateOnly = d => iso(d).slice(0, 10);
+const now = () => iso();
+const today = () => dateOnly(new Date());
+// n days after the calendar day of `when` (an ISO string, a YYYY-MM-DD day or a Date)
+const addDays = (when, n) => {
+  const s = String(when instanceof Date ? iso(when) : when);
+  const [y, m, d] = s.slice(0, 10).split('-').map(Number);
+  const x = new Date(Date.UTC(y, m - 1, d + n));
+  return x.toISOString().slice(0, 10);
+};
 const { hashPin, verifyPin } = require('./guard');
 
 // ================= registry =================
@@ -52,10 +68,23 @@ const R = {
   run: (sql, ...p) => reg.prepare(sql).run(...clean(p)),
   exec: sql => reg.exec(sql),
 };
-// Pentarch super administrator (change the PIN in production)
-if (!R.get("SELECT id FROM users WHERE role='superadmin'")) {
-  R.run('INSERT INTO users(org_id,branch_id,name,username,pin_hash,role,created_at) VALUES(NULL,NULL,?,?,?,?,?)',
-    'Pentarch Super Admin', 'pentarch', hashPin(process.env.MEDICORE_SUPER_PIN || '2026'), 'superadmin', now());
+// Pentarch support account. Every installation gets its own random 8-digit PIN, kept in a file on the main
+// computer only (data/pentarch-support-pin.txt), so no PIN printed in a manual opens every client's records.
+// MEDICORE_SUPER_PIN sets it instead (the Pentarch cloud server). Older installs still on the shared PIN are moved off it.
+const SUPPORT_FILE = path.join(DATA_DIR, 'pentarch-support-pin.txt');
+let supportPin = null;
+{
+  const envPin = process.env.MEDICORE_SUPER_PIN;
+  const su = R.get("SELECT * FROM users WHERE role='superadmin' ORDER BY id LIMIT 1");
+  const fresh = () => String(crypto.randomInt(10000000, 99999999));
+  if (!su) supportPin = envPin || fresh();
+  else if (envPin && !verifyPin(su.pin_hash, envPin)) supportPin = envPin;
+  else if (!envPin && verifyPin(su.pin_hash, '2026')) supportPin = fresh();
+  if (supportPin) {
+    if (su) { R.run('UPDATE users SET pin_hash=? WHERE id=?', hashPin(supportPin), su.id); R.run('DELETE FROM sessions WHERE user_id=?', su.id); }
+    else R.run('INSERT INTO users(org_id,branch_id,name,username,pin_hash,role,created_at) VALUES(NULL,NULL,?,?,?,?,?)', 'Pentarch Support', 'pentarch', hashPin(supportPin), 'superadmin', now());
+    if (!envPin) fs.writeFileSync(SUPPORT_FILE, `Pentarch MediCore support sign-in for this installation\nUsername: pentarch\nPIN: ${supportPin}\nKeep this file private. Delete it once Pentarch has a copy.\n`, { mode: 0o600 });
+  }
 }
 
 // ================= branch databases =================
@@ -329,6 +358,6 @@ function nextMrn() {
 
 module.exports = {
   get db() { return db; }, get currentBranch() { return currentBranch; },
-  R, hashPin, verifyPin, use, openBranch, all, get, run, tx, now, addDays, dateOnly,
-  getConfig, setConfig, TYPES, ensureStructure, createBranchDb, clearSample, nextMrn, UPLOAD_DIR, dropBranch, DATA_DIR,
+  R, hashPin, verifyPin, use, openBranch, all, get, run, tx, now, addDays, dateOnly, iso, today,
+  getConfig, setConfig, TYPES, ensureStructure, createBranchDb, clearSample, nextMrn, UPLOAD_DIR, dropBranch, DATA_DIR, SUPPORT_FILE,
 };

@@ -100,7 +100,11 @@ export function Checkout({ id, onClose, onChanged }) {
     }),
   ].filter(o => addQ.length > 1 && o.label.toLowerCase().includes(addQ.toLowerCase())).slice(0, 8) : [];
   const closed = b.status !== 'open';
-  const checkout = async credit => { const r = await upd(() => api.post(`/bills/${b.id}/checkout`, { credit }), credit ? 'Moved to debtors (credit)' : 'Checked out'); setReceipt(r); };
+  const checkout = async credit => {
+    let pin = '';
+    if (credit && b.balance > 0.01) { pin = await askSupervisor(c.user, `Bill KES ${Math.round(b.balance).toLocaleString('en-KE')} to account`); if (pin === null) return; }
+    const r = await upd(() => api.post(`/bills/${b.id}/checkout`, { credit, pin }), credit ? 'Moved to debtors (credit)' : 'Checked out'); setReceipt(r);
+  };
   const pay = async p => {
     const r = await upd(() => api.post(`/bills/${b.id}/pay`, p), 'Payment recorded');
     if (r.status === 'paid' && r.visit?.status === 'closed') { toast('Paid in full - visit closed automatically'); setReceipt(r); }

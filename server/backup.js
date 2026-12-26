@@ -56,6 +56,9 @@ module.exports = function backup(app, H) {
     try { data = JSON.parse(zlib.gunzipSync(req.body).toString()); } catch { fail('That is not a MediCore backup file'); }
     if (data.kind !== 'pentarch-medicore-backup') fail('That is not a MediCore backup file');
     const orgId = orgOf(req);
+    const org = R.get('SELECT * FROM orgs WHERE id=?', orgId);
+    if (data.org && org && data.org.id !== org.id && data.org.name !== org.name && req.query.other !== '1')
+      fail(`This backup belongs to "${data.org.name}", not "${org.name}". Nothing was changed.`);
     const mine = R.all('SELECT * FROM branches WHERE org_id=?', orgId);
     const map = {};
     for (const b of data.branches) {
@@ -63,6 +66,10 @@ module.exports = function backup(app, H) {
       if (!target) fail(`The backup has a branch "${b.name}" that is not in this facility. Add a branch with that name first, or ask Pentarch.`);
       map[b.id] = target.id;
     }
+    // a safety copy of every branch first, so a wrong file can be undone (data/backups/before-restore-<time>)
+    const safe = path.join(AUTO, 'before-restore-' + now().replace(/[:.]/g, '-'));
+    fs.mkdirSync(safe, { recursive: true });
+    for (const toId of Object.values(map)) D.openBranch(toId).exec(`VACUUM INTO '${path.join(safe, `branch-${toId}.db`).replace(/'/g, "''")}'`);
     for (const [fromId, toId] of Object.entries(map)) {
       const db = D.openBranch(toId);
       const tabs = tables(db);
@@ -81,6 +88,6 @@ module.exports = function backup(app, H) {
     }
     if (req.branch) D.use(req.branch.id);
     audit(req, 'restored backup from ' + data.made_at, 'org', orgId);
-    return { ok: true, branches: Object.keys(map).length, made_at: data.made_at };
+    return { ok: true, branches: Object.keys(map).length, made_at: data.made_at, safety_copy: safe };
   }));
 };
