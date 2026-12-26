@@ -149,6 +149,7 @@ function Data({ reload }) {
       <div><button className="danger" onClick={() => setConfirm('')}>Remove sample data…</button></div>
     </div>
     <BackupCard reload={reload} />
+    <SecurityCard />
     {confirm !== null && <Modal title="Remove sample data?" onClose={() => setConfirm(null)} footer={<><button onClick={() => setConfirm(null)}>Cancel</button><button className="danger solid" disabled={confirm !== 'DELETE'} onClick={clear}>Remove permanently</button></>}>
       <p>This cannot be undone. Type <b>DELETE</b> to confirm.</p>
       <div className="mt"><input value={confirm} onChange={e => setConfirm(e.target.value)} autoFocus /></div>
@@ -184,6 +185,32 @@ function Network() {
     <p className="muted">The facility website for this branch is the same address followed by <code>/site</code>.</p></>}
     <h3 className="mt">Integrations</h3>
     <div className="row">{['M-Pesa Daraja', 'KRA eTIMS', 'SHA claims', 'DHA HIE (AfyaConnect)', 'KHIS / DHIS2', 'SMS reminders'].map(x => <Badge key={x} tone="warn">{x}: demo</Badge>)}</div>
+  </div>;
+}
+
+// How the records on this computer are protected: disk encryption status and HTTPS for the other devices
+function SecurityCard() {
+  const [d, reload] = useData('/security/status');
+  if (!d) return null;
+  const k = d.disk, tone = v => v === 'on' ? 'good' : v === 'off' ? 'bad' : '';
+  const word = v => v === 'on' ? 'On' : v === 'off' ? 'Off' : 'Not known';
+  const https = async on => { const r = await act(() => api.post('/security/https', { enabled: on }), on ? 'HTTPS switched on' : 'HTTPS switched off for the next start'); reload(); return r; };
+  return <div className="card stack">
+    <h3>Protection on this computer</h3>
+    <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+      {k.platform === 'windows' && <><Badge tone={tone(k.bitlocker)}>BitLocker: {word(k.bitlocker)}</Badge><Badge tone={tone(k.efs)}>Folder encryption (EFS): {word(k.efs)}</Badge></>}
+      {k.platform === 'linux' && <Badge tone={tone(k.luks)}>Encrypted drive (LUKS): {word(k.luks)}</Badge>}
+      {k.platform === 'mac' && <Badge tone={tone(k.filevault)}>FileVault: {word(k.filevault)}</Badge>}
+      <Badge tone={d.https.enabled ? 'good' : 'bad'}>HTTPS for other devices: {d.https.enabled ? 'On' : 'Off'}</Badge>
+    </div>
+    <p className="muted small" style={{ margin: 0 }}>{k.protected ? 'The records folder is encrypted, so a stolen computer or hard disk does not expose patient data.' : 'The records folder is not encrypted. If this computer is stolen, the patient records can be read. Switch on BitLocker (Windows Pro) or Device encryption in Windows Settings, or encrypt the folder below.'} <span className="faint">Folder: {k.folder}</span></p>
+    {k.can_encrypt_folder && !k.protected && <div><button onClick={async () => { await act(() => api.post('/security/encrypt-folder'), 'Records folder encrypted for this Windows account'); reload(); }}>Encrypt the records folder (Windows EFS)</button></div>}
+    <p className="muted small" style={{ margin: 0 }}>HTTPS protects PINs and records travelling over the facility Wi-Fi. MediCore makes its own certificate for this computer; each phone or tablet installs it once.</p>
+    <div className="row" style={{ flexWrap: 'wrap' }}>
+      {!d.https.enabled ? <button className="primary" onClick={() => https(true)}>Use HTTPS on the LAN</button> : <button onClick={() => https(false)}>Stop using HTTPS after the next restart</button>}
+      {d.https.certificate && <a className="btn" href={d.https.certificate}>Download certificate for staff devices</a>}
+    </div>
+    {d.https.enabled && <p className="small" style={{ margin: 0 }}>Secure addresses: {d.https.urls.map(u => <code key={u} style={{ marginRight: 8 }}>{u}</code>)}</p>}
   </div>;
 }
 

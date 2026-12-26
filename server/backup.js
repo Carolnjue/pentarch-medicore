@@ -107,9 +107,12 @@ module.exports = function backup(app, H) {
         for (const [t, rows] of Object.entries(data.branch_data[fromId] || {})) {
           if (!tabs.includes(t) || !rows.length) continue;
           const cols = db.prepare(`PRAGMA table_info("${t}")`).all().map(c => c.name);
+          // backups made before money moved to whole cents carry "amount"; the database now keeps "amount_c"
+          const money = (D.MONEY_COLUMNS[t] || []).filter(c => !(c + '_c' in rows[0]) && c in rows[0]);
           const use = Object.keys(rows[0]).filter(c => cols.includes(c));
-          const st = db.prepare(`INSERT INTO "${t}"(${use.map(c => `"${c}"`).join(',')}) VALUES(${use.map(() => '?').join(',')})`);
-          for (const r of rows) st.run(...use.map(c => r[c]));
+          const all = [...use, ...money.map(c => c + '_c')];
+          const st = db.prepare(`INSERT INTO "${t}"(${all.map(c => `"${c}"`).join(',')}) VALUES(${all.map(() => '?').join(',')})`);
+          for (const r of rows) st.run(...use.map(c => r[c]), ...money.map(c => r[c] == null ? null : Math.round(r[c] * 100)));
         }
         db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); fail('Restore stopped, nothing changed in that branch: ' + e.message); }

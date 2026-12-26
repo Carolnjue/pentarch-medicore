@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useState, useEffect } from 'react';
 import { api } from '../api';
 import { ConfigContext } from '../App';
 import { useData, Modal, Field, Tabs, StatusBadge, FlagBadge, Badge, act, fmtDT, money, age, Empty, PageHead, Tip, Stat, Icon, takeTab } from '../ui';
@@ -17,7 +17,50 @@ const PRESETS = {
   UPROT: ['Negative', 'Trace', '+', '++', '+++'], GENEX: ['MTB not detected', 'MTB detected, RIF resistance not detected', 'MTB detected, RIF resistance detected'],
 };
 
+// a structured panel's results as a compact table: parameter, value, unit, range, flag
+export function PanelValues({ values }) {
+  return <table className="table small panelvals"><tbody>{values.map(v => <tr key={v.code} className={v.flag && v.flag !== 'N' ? 'abn' : ''}>
+    <td>{v.name}</td><td className="num"><b>{v.value ?? v.text}</b></td><td className="faint">{v.unit}</td>
+    <td className="faint">{v.ref_low != null ? `${v.ref_low}–${v.ref_high}` : v.normal_text || ''}</td><td>{v.flag && v.flag !== 'N' && <FlagBadge flag={v.flag} />}</td></tr>)}</tbody></table>;
+}
+const pflag = (p, raw) => {
+  if (raw === '' || raw == null) return null;
+  if (p.kind === 'choice') return raw === p.options[0] ? 'N' : 'A';
+  if (p.kind !== 'numeric') return null;
+  const v = Number(raw); if (Number.isNaN(v)) return null;
+  if (p.crit_low != null && v < p.crit_low) return 'LL'; if (p.crit_high != null && v > p.crit_high) return 'HH';
+  if (p.ref_low != null && v < p.ref_low) return 'L'; if (p.ref_high != null && v > p.ref_high) return 'H'; return 'N';
+};
+function PanelEntry({ order, panel, onClose, onDone }) {
+  const [vals, setVals] = useState(() => Object.fromEntries(panel.map(p => [p.code, p.value ?? ''])));
+  const [comment, setComment] = useState('');
+  const filled = Object.values(vals).filter(v => String(v).trim() !== '').length;
+  const crit = panel.some(p => ['LL', 'HH'].includes(pflag(p, vals[p.code])));
+  const save = async () => { await act(() => api.post(`/lab/orders/${order.id}/result`, { values: vals, comment }), 'Result saved'); onDone(); };
+  return <Modal wide title={`Result: ${order.name}`} onClose={onClose} footer={<><span className="faint small" style={{ marginRight: 'auto' }}>{filled} of {panel.length} entered</span><button onClick={onClose}>Cancel</button><button className="primary" disabled={!filled} onClick={save}>Save result</button></>}>
+    <div className="row" style={{ marginBottom: 10 }}><b>{order.pname}</b>{order.dept && <span className="dept" style={{ '--dc': DEPT_COLOR[order.dept] }}>{order.dept}</span>}</div>
+    {crit && <div className="alert bad small" style={{ marginBottom: 10 }}>A value is in the critical range. Call the clinician as soon as the result is validated.</div>}
+    <table className="table panelentry"><thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Reference</th><th>Flag</th></tr></thead>
+      <tbody>{panel.map(p => { const f = pflag(p, vals[p.code]); return <tr key={p.code} className={f && f !== 'N' ? 'abn' : ''}>
+        <td>{p.name}</td>
+        <td style={{ width: 170 }}>{p.kind === 'choice'
+          ? <select aria-label={p.name} value={vals[p.code]} onChange={e => setVals({ ...vals, [p.code]: e.target.value })}><option value="">-</option>{p.options.map(o => <option key={o}>{o}</option>)}</select>
+          : <input aria-label={p.name} type={p.kind === 'numeric' ? 'number' : 'text'} step="any" value={vals[p.code]} placeholder={p.kind === 'text' ? p.normal_text || '' : ''} onChange={e => setVals({ ...vals, [p.code]: e.target.value })} />}</td>
+        <td className="faint small">{p.unit}</td><td className="faint small">{p.kind === 'numeric' ? `${p.ref_low ?? ''}–${p.ref_high ?? ''}` : p.kind === 'choice' ? p.options[0] : p.normal_text || ''}</td>
+        <td>{f && f !== 'N' && <FlagBadge flag={f} />}</td></tr>; })}</tbody></table>
+    <div className="mt"><Field label="Comment or film report (optional)"><textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="e.g. Hypochromic microcytic picture; suggest iron studies" /></Field></div>
+  </Modal>;
+}
+
 export function ResultEntry({ order, onClose, onDone }) {
+  const [panel, setPanel] = useState(null);
+  useEffect(() => { api.get(`/lab/orders/${order.id}/panel`).then(setPanel).catch(() => setPanel([])); }, [order.id]);
+  if (panel === null) return null;
+  if (panel.length) return <PanelEntry order={order} panel={panel} onClose={onClose} onDone={onDone} />;
+  return <SingleResultEntry order={order} onClose={onClose} onDone={onDone} />;
+}
+
+function SingleResultEntry({ order, onClose, onDone }) {
   const [val, setVal] = useState('');
   const [comment, setComment] = useState(order.mode === 'outsourced' ? `Result from ${order.partner || 'external lab'} report` : '');
   const numeric = order.kind === 'numeric';

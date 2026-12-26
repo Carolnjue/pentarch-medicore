@@ -35,11 +35,17 @@ const userOf = req => req.user?.name || 'system';
 const wrap = fn => (req, res) => {
   try { const out = fn(req, res); if (out !== undefined) res.json(out); }
   catch (e) {
-    if (!e.status) console.error(e);
-    if (!e.status && e instanceof TypeError) return res.status(404).json({ error: 'That record was not found. Refresh the page and try again.' });
-    res.status(e.status || 400).json({ error: e.message, ...(e.code ? { code: e.code, items: e.items } : {}) });
+    if (e.status) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code, items: e.items } : {}) });
+    // a rule we wrote (fail) always carries a status; anything else is a fault, so say so plainly and keep a reference
+    if (/UNIQUE constraint/i.test(e.message)) return res.status(409).json({ error: 'That record already exists (same number or name). Check and use a different one.' });
+    const ref = crypto.randomBytes(3).toString('hex').toUpperCase();
+    console.error(`[error ${ref}] ${req.method} ${req.originalUrl}`, e);
+    try { fs.appendFileSync(ERROR_LOG, `${now()} ${ref} ${req.method} ${req.originalUrl} ${req.user?.username || '-'}\n${e.stack || e}\n\n`); } catch {}
+    res.status(500).json({ error: `MediCore hit an unexpected problem (reference ${ref}). It may not have been saved: check the record before trying again, and give Pentarch support this reference if it happens again.`, ref });
   }
 };
+const ERROR_LOG = path.join(D.DATA_DIR, 'logs', 'errors.log');
+fs.mkdirSync(path.dirname(ERROR_LOG), { recursive: true });
 const fail = (msg, status = 400) => { const e = new Error(msg); e.status = status; throw e; };
 const res409 = (req, msg, items) => { const e = new Error(msg); e.status = 409; e.code = 'allergy'; e.items = items.map(i => i.name); throw e; };
 function audit(req, action, entity, id) {
@@ -56,10 +62,10 @@ app.use('/api', (req, res, next) => {
   const full = '/api' + req.path;
   if (OPEN.includes(full) || full.startsWith('/api/public')) return next();
   const token = req.get('x-token');
-  const s = token && R.get('SELECT * FROM sessions WHERE token=?', token);
+  const s = token && R.get('SELECT * FROM sessions WHERE token=?', D.tokenHash(token));
   let u = s && R.get('SELECT * FROM users WHERE id=? AND active=1', s.user_id);
   // sign-ins last 30 days (7 for Pentarch superadmin), then the person enters their PIN again
-  if (u && Date.now() - new Date(s.created_at) > (u.role === 'superadmin' ? 7 : 30) * 864e5) { R.run('DELETE FROM sessions WHERE token=?', token); u = null; }
+  if (u && Date.now() - new Date(s.created_at) > (u.role === 'superadmin' ? 7 : 30) * 864e5) { R.run('DELETE FROM sessions WHERE token=?', D.tokenHash(token)); u = null; }
   if (!u) {
     if (full === '/api/onboard' && !CLOUD && !R.get('SELECT id FROM orgs LIMIT 1')) return next(); // very first facility
     return res.status(401).json({ error: 'Please sign in again' });
@@ -133,7 +139,7 @@ function profile(u) {
 }
 function sessionFor(u) {
   const token = crypto.randomBytes(24).toString('hex');
-  R.run('INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,?)', token, u.id, now());
+  R.run('INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,?)', D.tokenHash(token), u.id, now());
   return { token, ...profile(u) };
 }
 const slug = s => (s || 'facility').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ')[0].slice(0, 12) || 'facility';
@@ -164,7 +170,7 @@ app.post('/api/login', wrap(req => {
   if (G.isLegacy(u.pin_hash)) R.run('UPDATE users SET pin_hash=? WHERE id=?', D.hashPin(String(req.body.pin)), u.id); // upgrade older PIN hashes on sign-in
   return sessionFor(u);
 }));
-app.post('/api/logout', wrap(req => { R.run('DELETE FROM sessions WHERE token=?', req.get('x-token')); return { ok: true }; }));
+app.post('/api/logout', wrap(req => { R.run('DELETE FROM sessions WHERE token=?', D.tokenHash(req.get('x-token'))); return { ok: true }; }));
 app.get('/api/me', wrap(req => profile(req.user)));
 app.post('/api/me/pin', wrap(req => {
   const { old_pin, new_pin } = req.body;
@@ -172,7 +178,7 @@ app.post('/api/me/pin', wrap(req => {
   if (!D.verifyPin(req.user.pin_hash, old_pin)) { G.failed(['u:' + req.user.username]); fail('Current PIN is wrong'); }
   if (!/^\d{4,8}$/.test(String(new_pin))) fail('PIN must be 4 to 8 digits');
   R.run('UPDATE users SET pin_hash=? WHERE id=?', D.hashPin(String(new_pin)), req.user.id);
-  R.run('DELETE FROM sessions WHERE user_id=? AND token!=?', req.user.id, req.get('x-token')); // sign out other devices
+  R.run('DELETE FROM sessions WHERE user_id=? AND token!=?', req.user.id, D.tokenHash(req.get('x-token'))); // sign out other devices
   return { ok: true };
 }));
 
@@ -315,7 +321,7 @@ function billForVisit(visitId) {
   return b;
 }
 function addLine(billId, description, kind, refTable, refId, qty, unitPrice, user) {
-  run('INSERT INTO bill_lines(bill_id,description,kind,ref_table,ref_id,qty,unit_price,amount,by_user,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+  run('INSERT INTO bill_lines(bill_id,description,kind,ref_table,ref_id,qty,unit_price_c,amount_c,by_user,created_at) VALUES(?,?,?,?,?,?,CAST(ROUND(?*100) AS INTEGER),CAST(ROUND(?*100) AS INTEGER),?,?)',
     billId, description, kind, refTable, refId, qty, unitPrice, Math.round(qty * unitPrice * 100) / 100, user, now());
   if (refTable && refId && ['lab_orders', 'imaging_orders', 'prescriptions', 'procedures'].includes(refTable)) run(`UPDATE ${refTable} SET billed=1 WHERE id=?`, refId);
 }
@@ -326,9 +332,10 @@ function charge(visitId, description, kind, refTable, refId, qty, unitPrice, use
   return true;
 }
 function billTotals(billId) {
-  const total = get('SELECT COALESCE(SUM(amount),0) t FROM bill_lines WHERE bill_id=?', billId).t;
-  const paid = get('SELECT COALESCE(SUM(amount),0) t FROM payments WHERE bill_id=?', billId).t;
-  return { total, paid, balance: Math.round((total - paid) * 100) / 100 };
+  // summed in whole cents, then shown in KES
+  const total = get('SELECT COALESCE(SUM(amount_c),0) t FROM bill_lines WHERE bill_id=?', billId).t;
+  const paid = get('SELECT COALESCE(SUM(amount_c),0) t FROM payments WHERE bill_id=?', billId).t;
+  return { total: total / 100, paid: paid / 100, balance: (total - paid) / 100 };
 }
 const consultationService = () => get('SELECT * FROM services WHERE code=?', cfg().type === 'pharmacy' ? 'PCONS' : 'CONS');
 function unbilledFor(visitId) {
@@ -620,7 +627,7 @@ app.get('/api/visits/:id', wrap(req => {
     visit: v, patient: get('SELECT * FROM patients WHERE id=?', v.patient_id),
     vitals: all('SELECT * FROM vitals WHERE visit_id=? ORDER BY created_at DESC', v.id),
     notes: all('SELECT * FROM notes WHERE visit_id=? ORDER BY created_at DESC', v.id),
-    labs: all(`SELECT lo.*, t.name, t.code, t.dept, t.unit, t.kind, t.price, ${SEXREF} FROM lab_orders lo JOIN lab_tests t ON t.id=lo.test_id JOIN patients p ON p.id=lo.patient_id WHERE lo.visit_id=? ORDER BY lo.id`, v.id),
+    labs: all(`SELECT lo.*, t.name, t.code, t.dept, t.unit, t.kind, t.price, ${SEXREF} FROM lab_orders lo JOIN lab_tests t ON t.id=lo.test_id JOIN patients p ON p.id=lo.patient_id WHERE lo.visit_id=? ORDER BY lo.id`, v.id).map(l => ({ ...l, values: labValues(l.id) })),
     imaging: all('SELECT io.*, s.name FROM imaging_orders io JOIN imaging_studies s ON s.id=io.study_id WHERE io.visit_id=?', v.id),
     prescriptions: all('SELECT pr.*, i.name, i.unit, i.price, i.form, i.pack_size, i.pack_name FROM prescriptions pr JOIN items i ON i.id=pr.item_id WHERE pr.visit_id=?', v.id),
     procedures: all('SELECT pc.*, s.name, s.price FROM procedures pc JOIN services s ON s.id=pc.service_id WHERE pc.visit_id=?', v.id),
@@ -642,6 +649,7 @@ app.put('/api/visits/:id/status', wrap(req => {
 }));
 app.post('/api/visits/:id/vitals', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
+  if (!v) fail('Visit not found. It may have been removed; refresh the page.', 404);
   const b = req.body;
   const nums = ['temp', 'sys', 'dia', 'pulse', 'resp', 'spo2', 'weight', 'height', 'glucose', 'muac'];
   const has = k => b[k] !== undefined && b[k] !== '' && b[k] !== null;
@@ -658,6 +666,7 @@ app.post('/api/visits/:id/vitals', wrap(req => {
 }));
 app.post('/api/visits/:id/note', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
+  if (!v) fail('Visit not found. It may have been removed; refresh the page.', 404);
   const b = req.body;
   if (!b.diagnosis && !b.history && !b.plan) fail('Write at least a history, diagnosis or plan');
   const first = !get('SELECT id FROM notes WHERE visit_id=?', v.id);
@@ -668,6 +677,7 @@ app.post('/api/visits/:id/note', wrap(req => {
 }));
 app.post('/api/visits/:id/lab-orders', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
+  if (!v) fail('Visit not found. It may have been removed; refresh the page.', 404);
   const { test_ids = [], mode = 'inhouse', partner } = req.body;
   if (!test_ids.length) fail('Pick at least one test');
   let anyInhouse = false;
@@ -686,6 +696,7 @@ app.post('/api/visits/:id/lab-orders', wrap(req => {
 }));
 app.post('/api/visits/:id/imaging-orders', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
+  if (!v) fail('Visit not found. It may have been removed; refresh the page.', 404);
   const { study_id, partner, notes } = req.body;
   if (!study_id) fail('Choose a study');
   const s = get('SELECT * FROM imaging_studies WHERE id=?', study_id);
@@ -738,6 +749,7 @@ app.delete('/api/prescriptions/:id', wrap(req => {
 }));
 app.post('/api/visits/:id/procedures', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
+  if (!v) fail('Visit not found. It may have been removed; refresh the page.', 404);
   const { service_id, consent, notes, consumables = [] } = req.body;
   if (!service_id) fail('Choose the procedure');
   if (!consent) fail('Consent must be recorded before a procedure');
@@ -756,6 +768,7 @@ app.post('/api/visits/:id/procedures', wrap(req => {
 }));
 app.post('/api/visits/:id/admit', wrap(req => {
   const v = get('SELECT * FROM visits WHERE id=?', req.params.id);
+  if (!v) fail('Visit not found. It may have been removed; refresh the page.', 404);
   const { bed_id, reason } = req.body;
   if (!bed_id) fail('Choose a bed');
   if (get("SELECT id FROM admissions WHERE bed_id=? AND status='admitted'", bed_id)) fail('That bed is occupied');
@@ -820,13 +833,64 @@ app.get('/api/lab/orders', wrap(req => {
     WHERE lo.status IN ${done ? "('resulted','validated') AND lo.resulted_at>=?" : "('ordered','collected','sent_out','resulted') AND 1=?"} ORDER BY lo.created_at DESC LIMIT 300`, done ? D.addDays(now(), -14) : 1);
 }));
 app.post('/api/lab/orders/:id/collect', wrap(req => { run("UPDATE lab_orders SET status='collected' WHERE id=? AND status='ordered'", req.params.id); return { ok: true }; }));
+// the parameters of an order's test (with the ranges for this patient's sex) and any values already entered
+function labValues(orderId) {
+  const rows = all(`SELECT lp.code, lp.name, lp.unit, lp.kind, lp.normal_text,
+    CASE WHEN p.sex='F' AND lp.ref_low_f IS NOT NULL THEN lp.ref_low_f ELSE lp.ref_low END ref_low,
+    CASE WHEN p.sex='F' AND lp.ref_high_f IS NOT NULL THEN lp.ref_high_f ELSE lp.ref_high END ref_high, v.value, v.text, v.flag
+    FROM lab_result_values v JOIN lab_params lp ON lp.id=v.param_id JOIN lab_orders lo ON lo.id=v.order_id JOIN patients p ON p.id=lo.patient_id
+    WHERE v.order_id=? ORDER BY lp.ord`, orderId);
+  return rows.length ? rows : undefined;
+}
+app.get('/api/lab/orders/:id/panel', wrap(req => {
+  const lo = get('SELECT * FROM lab_orders WHERE id=?', req.params.id);
+  if (!lo) fail('Lab order not found', 404);
+  const sex = get('SELECT sex FROM patients WHERE id=?', lo.patient_id)?.sex;
+  const vals = Object.fromEntries(all('SELECT * FROM lab_result_values WHERE order_id=?', lo.id).map(v => [v.param_id, v]));
+  return all('SELECT * FROM lab_params WHERE test_id=? ORDER BY ord', lo.test_id).map(p => ({
+    id: p.id, code: p.code, name: p.name, unit: p.unit, kind: p.kind, options: p.options ? JSON.parse(p.options) : null, normal_text: p.normal_text,
+    ref_low: sex === 'F' && p.ref_low_f != null ? p.ref_low_f : p.ref_low, ref_high: sex === 'F' && p.ref_high_f != null ? p.ref_high_f : p.ref_high,
+    crit_low: p.crit_low, crit_high: p.crit_high, value: vals[p.id]?.value ?? vals[p.id]?.text ?? null, flag: vals[p.id]?.flag ?? null }));
+}));
 app.post('/api/lab/orders/:id/result', wrap(req => {
   const lo = get('SELECT * FROM lab_orders WHERE id=?', req.params.id);
   if (!lo) fail('Lab order not found', 404);
   if (lo.status === 'validated') fail('This result is validated and locked. Ask an administrator to add a corrected result as a new test.');
   const t = get('SELECT * FROM lab_tests WHERE id=?', lo.test_id);
   const p = get('SELECT sex FROM patients WHERE id=?', lo.patient_id);
-  const { value, text, comment } = req.body;
+  const { value, text, comment, values } = req.body;
+  const params = all('SELECT * FROM lab_params WHERE test_id=? ORDER BY ord', t.id);
+  if (params.length && values && typeof values === 'object') {
+    // structured panel: every parameter entered is checked and flagged on its own; the order's flag is the worst one
+    const rows = [];
+    for (const pr of params) {
+      const raw = values[pr.code];
+      if (raw === undefined || raw === null || String(raw).trim() === '') continue;
+      if (pr.kind === 'numeric') {
+        const v = Number(raw);
+        if (Number.isNaN(v)) fail(`${pr.name}: enter a number`);
+        if (v < 0 || v > 100000) fail(`${pr.name}: ${raw} is not a possible value. Check the entry.`);
+        rows.push({ pr, value: v, text: null, flag: flagFor({ ...pr, kind: 'numeric' }, v, null, p.sex) });
+      } else {
+        const opts = pr.options ? JSON.parse(pr.options) : null;
+        const tv = String(raw).trim();
+        rows.push({ pr, value: null, text: tv, flag: opts ? (tv === opts[0] ? 'N' : 'A') : 'N' });
+      }
+    }
+    if (!rows.length) fail('Enter at least one result in the panel');
+    const rank = { HH: 5, LL: 5, H: 3, L: 3, A: 2, N: 1 };
+    const flag = rows.reduce((w, r) => (rank[r.flag] || 0) > (rank[w] || 0) ? r.flag : w, 'N');
+    const summary = rows.map(r => `${r.pr.code} ${r.value ?? r.text}${r.flag && r.flag !== 'N' ? ' ' + r.flag : ''}`).join(', ');
+    tx(() => {
+      run('DELETE FROM lab_result_values WHERE order_id=?', lo.id);
+      for (const r of rows) run('INSERT INTO lab_result_values(order_id,param_id,value,text,flag) VALUES(?,?,?,?,?)', lo.id, r.pr.id, r.value, r.text, r.flag);
+      run(`UPDATE lab_orders SET result_value=NULL, result_text=?, flag=?, comment=?, status='resulted', resulted_by=?, resulted_at=? WHERE id=?`, summary, flag, comment || text || null, userOf(req), now(), lo.id);
+    });
+    const pending = get("SELECT COUNT(*) c FROM lab_orders WHERE visit_id=? AND status IN ('ordered','collected')", lo.visit_id).c;
+    const v = get('SELECT * FROM visits WHERE id=?', lo.visit_id);
+    if (!pending && v && v.status === 'in_lab') run("UPDATE visits SET status='waiting_doctor' WHERE id=?", v.id);
+    return { ok: true, flag, values: rows.map(r => ({ code: r.pr.code, value: r.value ?? r.text, flag: r.flag })) };
+  }
   if (t.kind === 'numeric' ? (value === '' || value === undefined || Number.isNaN(Number(value))) : !text) fail('Enter the result');
   const flag = flagFor(t, value, text, p.sex);
   run(`UPDATE lab_orders SET result_value=?, result_text=?, flag=?, comment=?, status='resulted', resulted_by=?, resulted_at=? WHERE id=?`,
@@ -954,6 +1018,7 @@ app.post('/api/pharmacy/dispense/:visitId', wrap(req => {
       charge(pr.visit_id, pr.name, 'drug', 'prescriptions', pr.id, pr.qty, pr.price, userOf(req));
     }
     const v = get('SELECT * FROM visits WHERE id=?', req.params.visitId);
+    if (!v) fail('Visit not found. It may have been removed; refresh the page.', 404);
     const left = get("SELECT COUNT(*) c FROM prescriptions WHERE visit_id=? AND status='pending'", v.id).c;
     if (!left && v.status !== 'admitted') run("UPDATE visits SET status='billing' WHERE id=?", v.id);
   });
@@ -988,7 +1053,7 @@ app.post('/api/pos/sale', wrap(req => {
     for (const p of payments) {
       const amt = p.method === 'cash' ? Math.min(Number(p.amount), left) : Number(p.amount);
       if (!(amt > 0)) continue;
-      run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at,shift_id) VALUES(?,?,?,?,?,?,?)', billId, p.method, amt, p.reference, userOf(req), now(), shiftOf(req));
+      run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at,shift_id) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)', billId, p.method, amt, p.reference, userOf(req), now(), shiftOf(req));
       left -= amt;
     }
     const t = billTotals(billId);
@@ -1009,6 +1074,7 @@ app.post('/api/pos/sale', wrap(req => {
 app.get('/api/web-orders', wrap(() => all('SELECT * FROM web_orders ORDER BY created_at DESC LIMIT 100').map(o => ({ ...o, items: JSON.parse(o.items) }))));
 app.post('/api/web-orders/:id/status', wrap(req => {
   const o = get('SELECT * FROM web_orders WHERE id=?', req.params.id);
+  if (!o) fail('Order not found. It may have been removed; refresh the page.', 404);
   const { status, payment, reference } = req.body;
   if (!o) fail('Order not found', 404);
   if (!['new', 'awaiting_review', 'confirmed', 'fulfilled', 'cancelled'].includes(status)) fail('Unknown status');
@@ -1018,7 +1084,7 @@ app.post('/api/web-orders/:id/status', wrap(req => {
       const billId = run('INSERT INTO bills(customer_name,payer,status,created_at) VALUES(?,?,?,?)', o.name + ' (web order)', 'cash', 'open', now()).lastInsertRowid;
       for (const l of JSON.parse(o.items)) saleLine(billId, { item_id: l.id, qty: l.qty, mode: l.mode || 'unit', rx_ref: l.rx_only ? 'web order, Rx reviewed' : null }, req, 'WEB-');
       const t = billTotals(billId);
-      run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at,shift_id) VALUES(?,?,?,?,?,?,?)', billId, payment || 'mpesa', t.total, reference || 'WEB-' + o.id, userOf(req), now(), shiftOf(req));
+      run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at,shift_id) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)', billId, payment || 'mpesa', t.total, reference || 'WEB-' + o.id, userOf(req), now(), shiftOf(req));
       run("UPDATE bills SET status='paid', receipt_no=?, closed_at=? WHERE id=?", 'WEB' + pad(billId), now(), billId);
     });
   }
@@ -1045,6 +1111,7 @@ function receipt(id) {
 }
 app.post('/api/bills/:id/lines', wrap(req => {
   const b = get('SELECT * FROM bills WHERE id=?', req.params.id);
+  if (!b) fail('Bill not found. It may have been removed; refresh the page.', 404);
   if (b.status !== 'open') fail('Bill is closed');
   const l = req.body;
   if (l.ref_table === 'items' && l.ref_id) tx(() => saleLine(b.id, { item_id: l.ref_id, qty: l.qty || 1, mode: l.mode, rx_ref: l.rx_ref || (b.visit_id ? 'visit ' + b.visit_id : null) }, req, 'BILL-'));
@@ -1082,18 +1149,20 @@ app.post('/api/bills/:id/discount', wrap(req => {
 app.post('/api/bills/:id/payer', wrap(req => { run('UPDATE bills SET payer=? WHERE id=?', req.body.payer, req.params.id); return receipt(req.params.id); }));
 app.post('/api/bills/:id/pay', wrap(req => {
   const b = get('SELECT * FROM bills WHERE id=?', req.params.id);
+  if (!b) fail('Bill not found. It may have been removed; refresh the page.', 404);
   const { method, amount, reference } = req.body;
   if (!(Number(amount) > 0)) fail('Enter an amount');
   const bal = billTotals(b.id).balance;
   if (bal <= 0) fail('Nothing to pay on this bill');
   if (method !== 'cash' && Number(amount) > bal + 0.01) fail(`Amount is more than the balance of KES ${bal}`);
   const take = Math.min(Number(amount), bal); // cash change is handed back
-  run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at,shift_id) VALUES(?,?,?,?,?,?,?)', b.id, method, take, reference, userOf(req), now(), shiftOf(req));
+  run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at,shift_id) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)', b.id, method, take, reference, userOf(req), now(), shiftOf(req));
   closeBillIfSettled(b.id);
   return receipt(b.id);
 }));
 app.post('/api/bills/:id/checkout', wrap(req => {
   const b = get('SELECT * FROM bills WHERE id=?', req.params.id);
+  if (!b) fail('Bill not found. It may have been removed; refresh the page.', 404);
   const t = billTotals(b.id);
   if (t.balance > 0.01 && !req.body.credit) fail(`Balance of KES ${t.balance} is unpaid`);
   if (req.body.credit && t.balance > 0.01) { const by = H.supervisor(req, req.body.pin); audit(req, `bill on credit KES ${t.balance} approved by ${by}`, 'bill', b.id); }
@@ -1104,10 +1173,11 @@ app.post('/api/bills/:id/checkout', wrap(req => {
 }));
 app.post('/api/bills/:id/settle-credit', wrap(req => {
   const b = get('SELECT * FROM bills WHERE id=?', req.params.id);
+  if (!b) fail('Bill not found. It may have been removed; refresh the page.', 404);
   const { method, amount, reference } = req.body;
   if (!b || b.status !== 'credit') fail('Only a bill on credit can be settled here');
   if (!(Number(amount) > 0)) fail('Enter an amount');
-  run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at,shift_id) VALUES(?,?,?,?,?,?,?)', b.id, method, Math.min(Number(amount), billTotals(b.id).balance), reference, userOf(req), now(), shiftOf(req));
+  run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at,shift_id) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)', b.id, method, Math.min(Number(amount), billTotals(b.id).balance), reference, userOf(req), now(), shiftOf(req));
   if (billTotals(b.id).balance <= 0.01) run("UPDATE bills SET status='paid' WHERE id=?", b.id);
   return receipt(b.id);
 }));
@@ -1254,6 +1324,7 @@ app.post('/api/pregnancies', wrap(req => {
 }));
 app.post('/api/pregnancies/:id/anc', wrap(req => {
   const pr = get('SELECT * FROM pregnancies WHERE id=?', req.params.id);
+  if (!pr) fail('Pregnancy not found. It may have been removed; refresh the page.', 404);
   const b = req.body;
   const weeks = Math.floor((Date.now() - new Date(pr.lmp).getTime()) / (7 * 864e5));
   tx(() => {
@@ -1267,6 +1338,7 @@ app.post('/api/pregnancies/:id/anc', wrap(req => {
 }));
 app.post('/api/pregnancies/:id/delivery', wrap(req => {
   const pr = get('SELECT * FROM pregnancies WHERE id=?', req.params.id);
+  if (!pr) fail('Pregnancy not found. It may have been removed; refresh the page.', 404);
   const b = req.body;
   if (!(Number(b.baby_weight) > 0.3 && Number(b.baby_weight) < 7)) fail('Enter the birth weight in kg, e.g. 3.1');
   const adm = get("SELECT * FROM admissions WHERE patient_id=? AND status='admitted'", pr.patient_id);
@@ -1440,13 +1512,15 @@ app.post('/api/public/order', wrap(req => {
   const total = items.reduce((a, l) => a + l.qty * l.price, 0);
   const hasRx = items.some(l => l.rx_only);
   if (hasRx && !b.prescription_note) fail('Prescription-only items need the prescription details so our pharmacist can review them');
-  const id = run('INSERT INTO web_orders(name,phone,items,total,delivery,prescription_note,status,created_at) VALUES(?,?,?,?,?,?,?,?)',
+  const id = run('INSERT INTO web_orders(name,phone,items,total_c,delivery,prescription_note,status,created_at) VALUES(?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)',
     b.name, b.phone, JSON.stringify(items), total, b.delivery || 'pickup', b.prescription_note, hasRx ? 'awaiting_review' : 'new', now()).lastInsertRowid;
   return { ok: true, order_no: 'WEB-' + id, total, message: hasRx ? 'A pharmacist will review your prescription and call you before dispensing.' : 'You will get an M-Pesa prompt once the pharmacy confirms.' };
 }));
 Object.assign(H, { publicLimit, D, R, all, get, run, tx, now, today, wrap, fail, userOf, audit, deduct, fmtQty, stockOf, billTotals, addLine, pad, adminOnly, itemsWithStock, cfg, PHONE });
 require('./commerce')(app, H);
 require('./backup')(app, H);
+H.app = app;
+const SEC = require('./security')(app, H);
 Object.assign(H, { TYPES: D.TYPES, createBranch, SAMPLE_STAFF, uniqueUsername, sessionFor, dropBranch: D.dropBranch });
 if (process.env.MEDICORE_CLOUD === '1') require('./cloud')(app, H);
 // The MediCore section of the Pentarch website is kept here so the site can be updated from this repo
@@ -1480,5 +1554,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  This computer:  http://localhost:${PORT}`);
   for (const a of lanAddresses()) console.log(`  Other devices:  ${a}`);
   console.log(`  Facility site:  http://localhost:${PORT}/site`);
+  const hp = CLOUD ? null : SEC.startHttps(app);
+  if (hp) { console.log(`  Secure (HTTPS):  https://localhost:${hp}`); for (const a of lanAddresses()) console.log(`  Secure, other devices: ${a.replace(/^http:/, 'https:').replace(/:\d+$/, ':' + hp)}`); }
   console.log(process.env.MEDICORE_SUPER_PIN ? '  Pentarch support sign-in: set by MEDICORE_SUPER_PIN\n' : `  Pentarch support sign-in: see ${D.SUPPORT_FILE}\n`);
 });

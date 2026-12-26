@@ -356,3 +356,8 @@ kbd { font-family: var(--mono); background: var(--bg); border: 1px solid var(--l
   .table:not(.daygrid) td:empty { display: none; }
   .table td[data-label]::before { content: attr(data-label); display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); font-weight: 600; }
 }
+
+/* structured lab panels */
+.panelentry td, .panelvals td { padding: 6px 10px; }
+.panelentry tr.abn td, .panelvals tr.abn td { background: var(--bad-bg); }
+.panelvals { margin: 0; min-width: 260px; }

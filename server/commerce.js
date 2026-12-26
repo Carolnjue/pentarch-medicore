@@ -39,7 +39,7 @@ module.exports = function commerce(app, H) {
     if (openShift(req)) fail('You already have a shift open');
     const f = Number(req.body.opening_float);
     if (!(f >= 0) || req.body.opening_float === '' || req.body.opening_float == null) fail('Count the float in the drawer and enter it (0 if empty)');
-    const id = run("INSERT INTO shifts(user,user_id,opened_at,opening_float,status) VALUES(?,?,?,?,'open')", userOf(req), req.user.id, now(), f).lastInsertRowid;
+    const id = run("INSERT INTO shifts(user,user_id,opened_at,opening_float_c,status) VALUES(?,?,?,CAST(ROUND(?*100) AS INTEGER),'open')", userOf(req), req.user.id, now(), f).lastInsertRowid;
     audit(req, 'shift-open', 'shift', id);
     return shiftSummary(get('SELECT * FROM shifts WHERE id=?', id));
   }));
@@ -51,7 +51,7 @@ module.exports = function commerce(app, H) {
     const sum = shiftSummary(s);
     const variance = Math.round((counted - sum.expected) * 100) / 100;
     if (Math.abs(variance) >= 1 && !req.body.notes) fail(`The drawer is ${variance > 0 ? 'over' : 'short'} by KES ${Math.abs(variance)}. Add a note explaining it before closing.`);
-    run("UPDATE shifts SET closed_at=?, counted_cash=?, expected_cash=?, variance=?, notes=?, status='closed' WHERE id=?", now(), counted, sum.expected, variance, req.body.notes, s.id);
+    run("UPDATE shifts SET closed_at=?, counted_cash_c=CAST(ROUND(?*100) AS INTEGER), expected_cash_c=CAST(ROUND(?*100) AS INTEGER), variance_c=CAST(ROUND(?*100) AS INTEGER), notes=?, status='closed' WHERE id=?", now(), counted, sum.expected, variance, req.body.notes, s.id);
     audit(req, `shift-close variance ${variance}`, 'shift', s.id);
     return shiftSummary(get('SELECT * FROM shifts WHERE id=?', s.id));
   }));
@@ -104,11 +104,11 @@ module.exports = function commerce(app, H) {
         }
       }
       amount = Math.round(amount * 100) / 100;
-      refundId = run('INSERT INTO refunds(bill_id,amount,method,reason,restock,lines,by_user,approved_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+      refundId = run('INSERT INTO refunds(bill_id,amount_c,method,reason,restock,lines,by_user,approved_by,created_at) VALUES(?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?,?,?,?)',
         billId, amount, method, reason.trim(), restock ? 1 : 0, JSON.stringify(saved), userOf(req), approver, now()).lastInsertRowid;
       run('UPDATE refunds SET refund_no=? WHERE id=?', 'RF' + pad(refundId), refundId);
       addLine(billId, `Return RF${pad(refundId)}: ${saved.map(s => `${s.qty} × ${s.description}`).join('; ')}`, 'refund', 'refunds', refundId, 1, -amount, userOf(req));
-      run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at,shift_id) VALUES(?,?,?,?,?,?,?)',
+      run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at,shift_id) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)',
         billId, method, -amount, reference || 'RF' + pad(refundId), userOf(req), now(), openShift(req)?.id ?? null);
     });
     audit(req, `refund KES ${amount} approved by ${approver}: ${reason}`, 'bill', billId);
@@ -192,6 +192,7 @@ module.exports = function commerce(app, H) {
   }));
   app.put('/api/customers/:id', adminOnly, wrap(req => {
     const c = get('SELECT * FROM customers WHERE id=?', req.params.id);
+    if (!c) fail('Customer not found. It may have been removed; refresh the page.', 404);
     run('UPDATE customers SET name=?, credit_limit=?, notes=? WHERE id=?', req.body.name ?? c.name, Number(req.body.credit_limit ?? c.credit_limit), req.body.notes ?? c.notes, c.id);
     return { ok: true };
   }));
@@ -227,7 +228,7 @@ module.exports = function commerce(app, H) {
       for (const { b, bal } of open) {
         if (left <= 0) break;
         const take = Math.min(left, bal);
-        run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at,shift_id) VALUES(?,?,?,?,?,?,?)', b.id, method, take, reference, userOf(req), now(), openShift(req)?.id ?? null);
+        run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at,shift_id) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)', b.id, method, take, reference, userOf(req), now(), openShift(req)?.id ?? null);
         if (billTotals(b.id).balance <= 0.01) run("UPDATE bills SET status='paid' WHERE id=?", b.id);
         paid.push({ ref: b.receipt_no || 'Bill ' + b.id, amount: take }); left -= take;
       }
@@ -266,6 +267,7 @@ module.exports = function commerce(app, H) {
   }));
   app.post('/api/purchase-orders/:id/status', wrap(req => {
     const po = get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
+    if (!po) fail('Purchase order not found. It may have been removed; refresh the page.', 404);
     const st = req.body.status;
     if (!['sent', 'cancelled'].includes(st)) fail('Unknown status');
     if (po.status === 'received') fail('This order is already received');
@@ -297,8 +299,8 @@ module.exports = function commerce(app, H) {
       if (value > 0) {
         const sup = get('SELECT * FROM suppliers WHERE name=?', po.supplier) || {};
         const due = D.addDays(now(), Number(req.body.terms_days ?? sup.terms_days ?? 30)).slice(0, 10);
-        const inv = run('INSERT INTO supplier_invoices(supplier,invoice_no,po_id,date,due_date,amount,notes,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)', po.supplier, req.body.invoice || po.po_no, po.id, today(), due, Math.round(value * 100) / 100, 'Delivery against ' + po.po_no, userOf(req), now()).lastInsertRowid;
-        if (req.body.paid_now) run('INSERT INTO supplier_payments(supplier,invoice_id,amount,method,reference,date,by_user,created_at) VALUES(?,?,?,?,?,?,?,?)', po.supplier, inv, Math.round(value * 100) / 100, req.body.paid_method || 'cash', req.body.paid_ref || '', today(), userOf(req), now());
+        const inv = run('INSERT INTO supplier_invoices(supplier,invoice_no,po_id,date,due_date,amount_c,notes,created_by,created_at) VALUES(?,?,?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?)', po.supplier, req.body.invoice || po.po_no, po.id, today(), due, Math.round(value * 100) / 100, 'Delivery against ' + po.po_no, userOf(req), now()).lastInsertRowid;
+        if (req.body.paid_now) run('INSERT INTO supplier_payments(supplier,invoice_id,amount_c,method,reference,date,by_user,created_at) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?,?)', po.supplier, inv, Math.round(value * 100) / 100, req.body.paid_method || 'cash', req.body.paid_ref || '', today(), userOf(req), now());
       }
       const open = all('SELECT l.*, i.pack_size FROM po_lines l JOIN items i ON i.id=l.item_id WHERE l.po_id=?', po.id).some(l => l.received < l.packs * l.pack_size);
       run('UPDATE purchase_orders SET status=?, closed_at=? WHERE id=?', open ? 'partial' : 'received', open ? null : now(), po.id);
@@ -380,7 +382,7 @@ module.exports = function commerce(app, H) {
     if (!(Number(amount) > 0)) fail('Enter the amount');
     if (!category) fail('Choose a category');
     const shift = method === 'cash' ? openShift(req) : null;
-    const id = run('INSERT INTO expenses(date,category,description,amount,method,reference,shift_id,by_user,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    const id = run('INSERT INTO expenses(date,category,description,amount_c,method,reference,shift_id,by_user,created_at) VALUES(?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?,?)',
       date || today(), category, description, Number(amount), method || 'cash', reference, shift?.id ?? null, userOf(req), now()).lastInsertRowid;
     audit(req, `expense KES ${amount} ${category}`, 'expense', id);
     return get('SELECT * FROM expenses WHERE id=?', id);
@@ -615,7 +617,7 @@ module.exports = function commerce(app, H) {
     const { supplier, invoice_no, date, due_date, amount, notes } = req.body;
     if (!supplier?.trim()) fail('Choose the supplier'); if (!(Number(amount) > 0)) fail('Enter the invoice amount');
     if (!get('SELECT id FROM suppliers WHERE name=?', supplier.trim())) run('INSERT INTO suppliers(name) VALUES(?)', supplier.trim());
-    run('INSERT INTO supplier_invoices(supplier,invoice_no,date,due_date,amount,notes,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)', supplier.trim(), invoice_no, date || today(), due_date || D.addDays(now(), 30).slice(0, 10), Number(amount), notes, userOf(req), now());
+    run('INSERT INTO supplier_invoices(supplier,invoice_no,date,due_date,amount_c,notes,created_by,created_at) VALUES(?,?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?)', supplier.trim(), invoice_no, date || today(), due_date || D.addDays(now(), 30).slice(0, 10), Number(amount), notes, userOf(req), now());
     audit(req, `supplier invoice ${invoice_no || ''} ${supplier} ${amount}`, 'supplier', null);
     return { ok: true };
   }));
@@ -626,7 +628,7 @@ module.exports = function commerce(app, H) {
     const owed = open.reduce((a, x) => a + x.bal, 0);
     if (left > owed + 0.5) fail(`You owe ${supplier} ${Math.round(owed).toLocaleString('en-KE')}. Pay only that amount.`);
     return tx(() => {
-      for (const { i, bal } of open) { if (left <= 0) break; const take = Math.min(left, bal); run('INSERT INTO supplier_payments(supplier,invoice_id,amount,method,reference,date,by_user,created_at) VALUES(?,?,?,?,?,?,?,?)', supplier, i.id, take, method, reference, today(), userOf(req), now()); left -= take; }
+      for (const { i, bal } of open) { if (left <= 0) break; const take = Math.min(left, bal); run('INSERT INTO supplier_payments(supplier,invoice_id,amount_c,method,reference,date,by_user,created_at) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?,?)', supplier, i.id, take, method, reference, today(), userOf(req), now()); left -= take; }
       audit(req, `paid supplier ${supplier} ${req.body.amount}`, 'supplier', null);
       return { ok: true, remaining: Math.max(0, Math.round(owed - Number(req.body.amount))) };
     });
@@ -708,8 +710,8 @@ module.exports = function commerce(app, H) {
       paid_amount: b.paid_amount != null ? Number(b.paid_amount) : ex?.paid_amount, paid_at: ['paid', 'part-paid'].includes(b.status) ? now() : ex?.paid_at,
       remittance: b.remittance ?? ex?.remittance, reason: b.reason ?? ex?.reason,
     };
-    if (ex) run('UPDATE claims SET status=?, scheme=?, member_no=?, claim_no=?, submitted_at=?, paid_amount=?, paid_at=?, remittance=?, reason=?, by_user=?, updated_at=? WHERE id=?', v.status, v.scheme, v.member_no, v.claim_no, v.submitted_at, v.paid_amount, v.paid_at, v.remittance, v.reason, userOf(req), now(), ex.id);
-    else run('INSERT INTO claims(payment_id,status,scheme,member_no,claim_no,submitted_at,paid_amount,paid_at,remittance,reason,by_user,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', p.id, v.status, v.scheme, v.member_no, v.claim_no, v.submitted_at, v.paid_amount, v.paid_at, v.remittance, v.reason, userOf(req), now());
+    if (ex) run('UPDATE claims SET status=?, scheme=?, member_no=?, claim_no=?, submitted_at=?, paid_amount_c=CAST(ROUND(?*100) AS INTEGER), paid_at=?, remittance=?, reason=?, by_user=?, updated_at=? WHERE id=?', v.status, v.scheme, v.member_no, v.claim_no, v.submitted_at, v.paid_amount, v.paid_at, v.remittance, v.reason, userOf(req), now(), ex.id);
+    else run('INSERT INTO claims(payment_id,status,scheme,member_no,claim_no,submitted_at,paid_amount_c,paid_at,remittance,reason,by_user,updated_at) VALUES(?,?,?,?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?,?)', p.id, v.status, v.scheme, v.member_no, v.claim_no, v.submitted_at, v.paid_amount, v.paid_at, v.remittance, v.reason, userOf(req), now());
     audit(req, `claim ${p.id} ${v.status}`, 'payment', p.id);
     return { ok: true };
   }));

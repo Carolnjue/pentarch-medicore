@@ -22,9 +22,9 @@ module.exports = function cloud(app, H) {
   }
   function agentOf(req) {
     const t = req.get('x-portal');
-    const s = t && R.get('SELECT * FROM portal_sessions WHERE token=?', t);
+    const s = t && R.get('SELECT * FROM portal_sessions WHERE token=?', D.tokenHash(t));
     let a = s && R.get("SELECT * FROM agents WHERE id=? AND status='active'", s.agent_id);
-    if (a && Date.now() - new Date(s.created_at) > (a.role === 'admin' ? 14 : 90) * 864e5) { R.run('DELETE FROM portal_sessions WHERE token=?', t); a = null; }
+    if (a && Date.now() - new Date(s.created_at) > (a.role === 'admin' ? 14 : 90) * 864e5) { R.run('DELETE FROM portal_sessions WHERE token=?', D.tokenHash(t)); a = null; }
     if (!a) fail('Please sign in to the sales portal', 401);
     return a;
   }
@@ -55,7 +55,7 @@ module.exports = function cloud(app, H) {
     if (a.status === 'pending') fail('Your application is still being reviewed. Pentarch will call you.', 403);
     if (a.status !== 'active') fail('This account is not active. Contact Pentarch.', 403);
     const token = crypto.randomBytes(24).toString('hex');
-    R.run('INSERT INTO portal_sessions(token,agent_id,created_at) VALUES(?,?,?)', token, a.id, now());
+    R.run('INSERT INTO portal_sessions(token,agent_id,created_at) VALUES(?,?,?)', D.tokenHash(token), a.id, now());
     return { token, agent: pub(a) };
   }));
   app.get('/api/public/portal/me', wrap(req => ({ agent: pub(agentOf(req)), pricing: PRICING, canIssue: canIssue() })));

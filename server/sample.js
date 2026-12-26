@@ -146,7 +146,7 @@ function seedSample(D, cfg) {
       outMove(it.id, qty, 'dispense', 'RX-' + pr, at);
     }
     const tot = get('SELECT COALESCE(SUM(amount),0) t FROM bill_lines WHERE bill_id=?', bill).t;
-    if (tot > 0) run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at) VALUES(?,?,?,?,?,?)',
+    if (tot > 0) run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?)',
       bill, payer !== 'cash' ? payer : rnd() > 0.35 ? 'mpesa' : 'cash', tot, payer !== 'cash' ? (payer === 'sha' ? 'SHA-' : 'INS-') + v : 'S' + Math.floor(rnd() * 1e9).toString(36).toUpperCase().padEnd(9, 'K'), 'Cashier Tom Odhiambo', at);
     return v;
   };
@@ -173,7 +173,7 @@ function seedSample(D, cfg) {
     if (left > 0) run('INSERT INTO stock_moves(item_id,batch_id,qty,type,ref,by_user,created_at) VALUES(?,?,?,?,?,?,?)', itemId, null, -left, type, ref, 'system', at);
   }
   function line(billId, desc, kind, refTable, refId, qty, price, at) {
-    run('INSERT INTO bill_lines(bill_id,description,kind,ref_table,ref_id,qty,unit_price,amount,by_user,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    run('INSERT INTO bill_lines(bill_id,description,kind,ref_table,ref_id,qty,unit_price_c,amount_c,by_user,created_at) VALUES(?,?,?,?,?,?,CAST(ROUND(?*100) AS INTEGER),CAST(ROUND(?*100) AS INTEGER),?,?)',
       billId, desc, kind, refTable, refId, qty, price, qty * price, 'system', at);
   }
 
@@ -234,7 +234,7 @@ function seedSample(D, cfg) {
         outMove(it.id, byPack ? qty * it.pack_size : qty, 'sale', 'POS-' + b, at);
         tot += qty * price;
       }
-      run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at) VALUES(?,?,?,?,?,?)',
+      run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?)',
         b, k % 3 ? 'mpesa' : 'cash', tot, k % 3 ? 'S' + Math.floor(rnd() * 1e9).toString(36).toUpperCase().padEnd(9, 'Q') : '', 'Cashier Tom Odhiambo', at);
     }
   }
@@ -386,7 +386,7 @@ function seedSample(D, cfg) {
   ap(null, 'Lucy Wangari', '0711456789', 'Outpatient consultation', 2, '14:30', 'web');
   const wo = (name, ph, lines, status, note) => {
     const items = lines.map(([code, qty]) => { const it = item(code); return { id: it.id, name: it.name, qty, price: it.price, rx_only: !!it.rx_only, unit: it.unit }; });
-    run('INSERT INTO web_orders(name,phone,items,total,delivery,prescription_note,status,created_at) VALUES(?,?,?,?,?,?,?,?)',
+    run('INSERT INTO web_orders(name,phone,items,total_c,delivery,prescription_note,status,created_at) VALUES(?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?)',
       name, ph, JSON.stringify(items), items.reduce((a, l) => a + l.qty * l.price, 0), 'pickup', note, status, daysAgo(0, 7));
   };
   wo('Esther Muthoni', '0711222333', [['VITC', 30], ['ORS', 5], ['THERM', 1]], 'new', '');
@@ -412,7 +412,7 @@ function seedSample(D, cfg) {
       let tot = 0;
       for (const [it, q] of lines) { line(b, it.name, 'drug', 'items', it.id, q, it.price, at); outMove(it.id, q, 'sale', 'POS-' + b, at); tot += q * it.price; }
       paid = paid ? Math.round(tot * paid / 50) * 50 : 0; // part payment as a share of the bill
-      if (paid > 0 && paid < tot) run('INSERT INTO payments(bill_id,method,amount,reference,by_user,created_at) VALUES(?,?,?,?,?,?)', b, 'mpesa', paid, 'SK' + d + 'PAYACC', 'Jane (owner)', daysAgo(d - 2, 15));
+      if (paid > 0 && paid < tot) run('INSERT INTO payments(bill_id,method,amount_c,reference,by_user,created_at) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?)', b, 'mpesa', paid, 'SK' + d + 'PAYACC', 'Jane (owner)', daysAgo(d - 2, 15));
     };
     if (otcItems.length > 6) {
       credit(kamau, 'Kamau Hardware staff (account)', 21, [[otcItems[0], 6], [otcItems[3], 4]], 0.4);
@@ -426,8 +426,8 @@ function seedSample(D, cfg) {
     for (const [n, t, ph] of sups) { if (!get('SELECT id FROM suppliers WHERE name=?', n)) run('INSERT INTO suppliers(name,phone,terms_days) VALUES(?,?,?)', n, ph, t); else run('UPDATE suppliers SET terms_days=?, phone=COALESCE(phone,?) WHERE name=?', t, ph, n); }
     const inv = (sup, no, d, terms, amt, paid) => {
       const date = addDays(now(), -d).slice(0, 10), due = addDays(now(), terms - d).slice(0, 10);
-      const id = run('INSERT INTO supplier_invoices(supplier,invoice_no,date,due_date,amount,notes,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)', sup, no, date, due, amt, 'Delivery', 'Jane (owner)', daysAgo(d)).lastInsertRowid;
-      if (paid) run('INSERT INTO supplier_payments(supplier,invoice_id,amount,method,reference,date,by_user,created_at) VALUES(?,?,?,?,?,?,?,?)', sup, id, paid, 'bank', 'EFT' + (1000 + d), addDays(now(), -d + 20).slice(0, 10), 'Jane (owner)', daysAgo(Math.max(0, d - 20)));
+      const id = run('INSERT INTO supplier_invoices(supplier,invoice_no,date,due_date,amount_c,notes,created_by,created_at) VALUES(?,?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?)', sup, no, date, due, amt, 'Delivery', 'Jane (owner)', daysAgo(d)).lastInsertRowid;
+      if (paid) run('INSERT INTO supplier_payments(supplier,invoice_id,amount_c,method,reference,date,by_user,created_at) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?,?)', sup, id, paid, 'bank', 'EFT' + (1000 + d), addDays(now(), -d + 20).slice(0, 10), 'Jane (owner)', daysAgo(Math.max(0, d - 20)));
     };
     inv('Dawa Ltd', 'DW-44812', 52, 30, 48600, 48600);
     inv('Dawa Ltd', 'DW-45230', 24, 30, 37250, 15000);
@@ -452,7 +452,7 @@ function seedSample(D, cfg) {
       let st = age > 45 ? 'paid' : age > 14 ? 'submitted' : 'pending';
       if (i === 2) st = 'rejected';
       if (st === 'pending') return;
-      run('INSERT INTO claims(payment_id,status,scheme,member_no,claim_no,submitted_at,paid_amount,paid_at,remittance,reason,by_user,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      run('INSERT INTO claims(payment_id,status,scheme,member_no,claim_no,submitted_at,paid_amount_c,paid_at,remittance,reason,by_user,updated_at) VALUES(?,?,?,?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?,?,?)',
         p.id, st, p.method === 'sha' ? 'SHA Primary Health Care' : 'Jubilee Health', null, 'CLM' + (5000 + p.id), p.created_at,
         st === 'paid' ? p.amount : null, st === 'paid' ? daysAgo(Math.max(0, Math.round(age - 30))) : null, st === 'paid' ? 'RMT-' + (800 + i) : null,
         st === 'rejected' ? 'Member not active on the date of service' : null, 'Jane (owner)', p.created_at);
@@ -465,12 +465,12 @@ function seedSample(D, cfg) {
     [20, 'Electricity and water', 'KPLC tokens', r(0.02), 'mpesa'], [18, 'Internet and phone', 'Safaricom Home Fibre', 4100, 'mpesa'],
     [12, 'Transport and delivery', 'Boda deliveries (week)', 1800, 'cash'], [9, 'Cleaning and supplies', 'Cleaning materials', 1250, 'cash'],
     [5, 'Bank and M-Pesa charges', 'Till charges', r(0.004), 'mpesa'], [2, 'Repairs and maintenance', 'Fridge thermostat repair', 2500, 'cash']];
-  for (const [d, cat, desc, amt, m] of exps) run('INSERT INTO expenses(date,category,description,amount,method,by_user,created_at) VALUES(?,?,?,?,?,?,?)', addDays(now(), -d), cat, desc, amt, m, 'Jane (owner)', daysAgo(d));
+  for (const [d, cat, desc, amt, m] of exps) run('INSERT INTO expenses(date,category,description,amount_c,method,by_user,created_at) VALUES(?,?,?,CAST(ROUND(?*100) AS INTEGER),?,?,?)', addDays(now(), -d), cat, desc, amt, m, 'Jane (owner)', daysAgo(d));
   const y = daysAgo(1, 8), yEnd = daysAgo(1, 21);
-  const sh = run("INSERT INTO shifts(user,opened_at,opening_float,status) VALUES(?,?,?,'open')", 'Cashier Tom Odhiambo', y, 2000).lastInsertRowid;
+  const sh = run("INSERT INTO shifts(user,opened_at,opening_float_c,status) VALUES(?,?,CAST(ROUND(?*100) AS INTEGER),'open')", 'Cashier Tom Odhiambo', y, 2000).lastInsertRowid;
   run("UPDATE payments SET shift_id=? WHERE by_user='Cashier Tom Odhiambo' AND created_at BETWEEN ? AND ?", sh, y.slice(0, 10), yEnd);
   const cashY = get("SELECT COALESCE(SUM(amount),0) a FROM payments WHERE method='cash' AND shift_id=?", sh).a;
-  run("UPDATE shifts SET closed_at=?, counted_cash=?, expected_cash=?, variance=-50, notes=?, status='closed' WHERE id=?", yEnd, 2000 + cashY - 50, 2000 + cashY, 'Short KES 50: change given twice to one customer', sh);
+  run("UPDATE shifts SET closed_at=?, counted_cash_c=CAST(ROUND(?*100) AS INTEGER), expected_cash_c=CAST(ROUND(?*100) AS INTEGER), variance_c=-5000, notes=?, status='closed' WHERE id=?", yEnd, 2000 + cashY - 50, 2000 + cashY, 'Short KES 50: change given twice to one customer', sh);
   const sup = 'Dawa Ltd';
   const po = run("INSERT INTO purchase_orders(po_no,supplier,status,notes,created_by,created_at,sent_at) VALUES('PO00001',?,'sent','Weekly order',?,?,?)", sup, 'Pharm. Lucy Njeri', daysAgo(1), daysAgo(1)).lastInsertRowid;
   for (const code of ['SALB', 'AUG625', 'CEFTR1']) { const it = item(code); if (it) run('INSERT INTO po_lines(po_id,item_id,packs,pack_cost) VALUES(?,?,?,?)', po, it.id, 4, Math.round(it.cost * it.pack_size)); }

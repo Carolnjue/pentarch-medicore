@@ -477,4 +477,27 @@ const SERVICES = [
   ['AMBUL', 'Ambulance (within town)', 'other', 3000, 'admissions'],
 ];
 
-module.exports = { ITEMS, LAB_TESTS, LAB_PANELS, IMAGING, SERVICES };
+
+// Structured result panels: one row per parameter, adult reference intervals in common use in Kenyan laboratories.
+// [code, name, unit, low, high, low_female, high_female, critical_low, critical_high] for numbers;
+// [code, name, 'choice', [normal, ...abnormal]] or [code, name, 'text', normalHint] for qualitative lines.
+// Each facility should confirm these against its own analyser and edit them under Laboratory -> Test menu.
+const NEG = ['Negative', 'Trace', '+', '++', '+++'];
+const LAB_PARAMS = {
+  FBC: [['WBC', 'White cells', '10⁹/L', 4.0, 11.0, null, null, 2.0, 30.0], ['RBC', 'Red cells', '10¹²/L', 4.5, 5.9, 3.8, 5.2],
+    ['HB', 'Haemoglobin', 'g/dL', 13.0, 17.0, 12.0, 15.5, 7.0, 20.0], ['HCT', 'Haematocrit', '%', 40, 50, 36, 46],
+    ['MCV', 'MCV', 'fL', 80, 100], ['MCH', 'MCH', 'pg', 27, 33], ['MCHC', 'MCHC', 'g/dL', 32, 36],
+    ['PLT', 'Platelets', '10⁹/L', 150, 400, null, null, 50, 1000], ['NEUT', 'Neutrophils', '%', 40, 75], ['LYMPH', 'Lymphocytes', '%', 20, 45],
+    ['MONO', 'Monocytes', '%', 2, 10], ['EOS', 'Eosinophils', '%', 1, 6], ['BASO', 'Basophils', '%', 0, 2]],
+  UEC: [['UREA', 'Urea', 'mmol/L', 2.5, 7.8, null, null, null, 30], ['CREAT', 'Creatinine', 'µmol/L', 62, 106, 44, 80, null, 500],
+    ['NA', 'Sodium', 'mmol/L', 135, 145, null, null, 120, 160], ['K', 'Potassium', 'mmol/L', 3.5, 5.1, null, null, 2.8, 6.2], ['CL', 'Chloride', 'mmol/L', 98, 107]],
+  LFT: [['ALT', 'ALT', 'U/L', 7, 56], ['AST', 'AST', 'U/L', 10, 40], ['ALP', 'Alkaline phosphatase', 'U/L', 44, 147], ['GGT', 'GGT', 'U/L', 9, 48],
+    ['TBIL', 'Total bilirubin', 'µmol/L', 3.4, 20.5, null, null, null, 300], ['DBIL', 'Direct bilirubin', 'µmol/L', 0, 5.1],
+    ['TP', 'Total protein', 'g/L', 64, 83], ['ALB', 'Albumin', 'g/L', 35, 50]],
+  LIPID: [['TC', 'Total cholesterol', 'mmol/L', 0, 5.2], ['HDL', 'HDL cholesterol', 'mmol/L', 1.0, 9.9, 1.2, 9.9], ['LDL', 'LDL cholesterol', 'mmol/L', 0, 3.4], ['TG', 'Triglycerides', 'mmol/L', 0, 1.7]],
+  TFT: [['TSH', 'TSH', 'mIU/L', 0.4, 4.0], ['FT4', 'Free T4', 'pmol/L', 12, 22], ['FT3', 'Free T3', 'pmol/L', 3.1, 6.8]],
+  URI: [['LEU', 'Leucocytes', 'choice', NEG], ['NIT', 'Nitrites', 'choice', ['Negative', 'Positive']], ['PRO', 'Protein', 'choice', NEG], ['GLU', 'Glucose', 'choice', NEG],
+    ['KET', 'Ketones', 'choice', NEG], ['BLD', 'Blood', 'choice', NEG], ['PH', 'pH', '', 4.5, 8.0], ['SG', 'Specific gravity', '', 1.005, 1.030],
+    ['PUS', 'Pus cells', 'text', '0–5 /hpf'], ['URBC', 'Red cells', 'text', '0–2 /hpf'], ['EPI', 'Epithelial cells', 'text', 'Few'], ['CAST', 'Casts', 'text', 'None seen'], ['CRYS', 'Crystals', 'text', 'None seen']],
+};
+module.exports = { ITEMS, LAB_TESTS, LAB_PANELS, IMAGING, SERVICES, LAB_PARAMS };

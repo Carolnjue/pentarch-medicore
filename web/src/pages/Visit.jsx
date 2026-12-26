@@ -5,7 +5,7 @@ import { ConfigContext } from '../App';
 import { useData, Badge, FlagBadge, StatusBadge, TriageBadge, TRIAGE, Modal, Field, Tabs, act, age, ageYears, fmtDT, fmtTime, money, fmtQty, Empty, Icon, escObj, toast } from '../ui';
 import { HealthBar, VITAL_RANGES, childRanges } from './PatientView';
 import { ReferralForm } from './Referrals';
-import { ResultEntry, DEPT_COLOR } from './Lab';
+import { ResultEntry, DEPT_COLOR, PanelValues } from './Lab';
 import ProductArt from '../shared/ProductArt';
 
 // Common outpatient diagnoses mapped to MOH 705 lines (ICD-10 codes; ICD-11 mapping to follow DHA guidance)
@@ -367,7 +367,7 @@ function Results({ d, reload }) {
         <thead><tr><th>Test</th><th>Result</th><th>Normal range</th><th>Flag</th><th>Source</th><th>Status</th><th /></tr></thead>
         <tbody>{d.labs.map(l => <tr key={l.id}>
           <td><b>{l.name}</b><div><span className="dept" style={{ '--dc': DEPT_COLOR[l.dept] }}>{l.dept}</span></div></td>
-          <td><b>{l.result_value ?? l.result_text ?? '-'}</b> {l.result_value != null && l.unit}{l.comment && <div className="faint small">{l.comment}</div>}</td>
+          <td>{l.values ? <PanelValues values={l.values} /> : <><b>{l.result_value ?? l.result_text ?? '-'}</b> {l.result_value != null && l.unit}</>}{l.comment && <div className="faint small">{l.comment}</div>}</td>
           <td className="small muted">{l.ref_low != null ? `${l.ref_low}–${l.ref_high} ${l.unit}` : ''}</td><td><FlagBadge flag={l.flag} /></td>
           <td className="small">{l.mode === 'outsourced' ? `Outside · ${l.partner || ''}` : 'In-house'}</td><td><StatusBadge s={l.status} /></td>
           <td>{!['resulted', 'validated'].includes(l.status) && (l.mode === 'outsourced' || ['lab', 'admin', 'superadmin'].includes(c.user.role)) &&

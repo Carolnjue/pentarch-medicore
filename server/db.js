@@ -68,6 +68,13 @@ const R = {
   run: (sql, ...p) => reg.prepare(sql).run(...clean(p)),
   exec: sql => reg.exec(sql),
 };
+// Session tokens are kept only as SHA-256 hashes, so a copied registry.db cannot be used to sign in.
+// The browser holds the token itself; the server stores 'h1$' + sha256(token). Older plain tokens are hashed once here.
+const tokenHash = t => 'h1$' + crypto.createHash('sha256').update(String(t || '')).digest('hex');
+for (const t of ['sessions', 'portal_sessions']) {
+  const old = reg.prepare(`SELECT rowid id, token FROM ${t} WHERE token NOT LIKE 'h1$%'`).all();
+  if (old.length) { const up = reg.prepare(`UPDATE ${t} SET token=? WHERE rowid=?`); reg.exec('BEGIN'); for (const r of old) up.run(tokenHash(r.token), r.id); reg.exec('COMMIT'); }
+}
 // Pentarch support account. Every installation gets its own random 8-digit PIN, kept in a file on the main
 // computer only (data/pentarch-support-pin.txt), so no PIN printed in a manual opens every client's records.
 // MEDICORE_SUPER_PIN sets it instead (the Pentarch cloud server). Older installs still on the shared PIN are moved off it.
@@ -214,6 +221,12 @@ CREATE INDEX IF NOT EXISTS ix_pay_date ON payments(created_at);
 CREATE INDEX IF NOT EXISTS ix_visits_status ON visits(status);
 CREATE INDEX IF NOT EXISTS ix_lab_status ON lab_orders(status);
 CREATE INDEX IF NOT EXISTS ix_items_barcode ON items(barcode);
+CREATE TABLE IF NOT EXISTS lab_params (
+  id INTEGER PRIMARY KEY, test_id INTEGER, code TEXT, name TEXT, unit TEXT, kind TEXT, ref_low REAL, ref_high REAL,
+  ref_low_f REAL, ref_high_f REAL, crit_low REAL, crit_high REAL, options TEXT, normal_text TEXT, ord INTEGER, UNIQUE(test_id, code));
+CREATE TABLE IF NOT EXISTS lab_result_values (
+  id INTEGER PRIMARY KEY, order_id INTEGER, param_id INTEGER, value REAL, text TEXT, flag TEXT, UNIQUE(order_id, param_id));
+CREATE INDEX IF NOT EXISTS ix_lrv_order ON lab_result_values(order_id);
 CREATE INDEX IF NOT EXISTS ix_visits_patient ON visits(patient_id, created_at);
 CREATE INDEX IF NOT EXISTS ix_visits_created ON visits(created_at);
 CREATE INDEX IF NOT EXISTS ix_notes_visit ON notes(visit_id);
@@ -238,11 +251,39 @@ const ADDED_COLUMNS = [
   ['items', 'gtin', 'TEXT'], ['items', 'location', 'TEXT'], ['batches', 'po_id', 'INTEGER'],
   ['suppliers', 'terms_days', 'INTEGER'], ['suppliers', 'contact', 'TEXT'], ['suppliers', 'paybill', 'TEXT'],
 ];
+// ledger money columns stored as integer cents (see migrate v3)
+const MONEY_COLUMNS = {
+  bill_lines: ['unit_price', 'amount'], payments: ['amount'], refunds: ['amount'], expenses: ['amount'],
+  supplier_invoices: ['amount'], supplier_payments: ['amount'], claims: ['paid_amount'],
+  shifts: ['opening_float', 'counted_cash', 'expected_cash', 'variance'], web_orders: ['total'],
+};
 function migrate(d) {
   for (const [t, c, type] of ADDED_COLUMNS) {
     const cols = d.prepare(`PRAGMA table_info(${t})`).all().map(r => r.name);
     if (!cols.includes(c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
   }
+  // v3: money in the ledger is stored as whole cents (INTEGER) so totals, eTIMS and cash-ups never drift by fractions.
+  // The KES column keeps its name as a read-only computed column (amount = amount_c / 100.0), so reports read as before;
+  // writes go to the *_c column. Each table is rebuilt once, inside a transaction, keeping every row and id.
+  for (const [t, cols] of Object.entries(MONEY_COLUMNS)) {
+    const info = d.prepare(`PRAGMA table_xinfo("${t}")`).all();
+    if (!info.length || info.some(c => c.name === cols[0] + '_c')) continue;
+    const sql = d.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(t).sql;
+    let def = sql.replace(/^CREATE TABLE (IF NOT EXISTS )?"?\w+"?/i, `CREATE TABLE "${t}__cents"`);
+    for (const c of cols) def = def.replace(new RegExp(`\\b${c} REAL( DEFAULT [^,)]+)?`), `${c}_c INTEGER, ${c} REAL GENERATED ALWAYS AS (${c}_c / 100.0) VIRTUAL`);
+    const plain = info.filter(c => !cols.includes(c.name)).map(c => `"${c.name}"`);
+    d.exec('BEGIN');
+    try {
+      d.exec(def);
+      d.exec(`INSERT INTO "${t}__cents"(${[...plain, ...cols.map(c => `"${c}_c"`)].join(',')}) SELECT ${[...plain, ...cols.map(c => `CAST(ROUND("${c}" * 100) AS INTEGER)`)].join(',')} FROM "${t}"`);
+      const before = d.prepare(`SELECT COUNT(*) n, ${cols.map(c => `ROUND(COALESCE(SUM("${c}"),0) * 100)`).join(' + ')} s FROM "${t}"`).get();
+      const after = d.prepare(`SELECT COUNT(*) n, ${cols.map(c => `COALESCE(SUM("${c}_c"),0)`).join(' + ')} s FROM "${t}__cents"`).get();
+      if (before.n !== after.n || Math.abs(before.s - after.s) > before.n) throw new Error(`${t}: totals did not match after conversion`);
+      d.exec(`DROP TABLE "${t}"`); d.exec(`ALTER TABLE "${t}__cents" RENAME TO "${t}"`);
+      d.exec('COMMIT');
+    } catch (e) { d.exec('ROLLBACK'); throw new Error('Money conversion stopped, nothing changed: ' + e.message); }
+  }
+  d.exec(SCHEMA); // indexes dropped with the rebuilt tables come back
   // v2: times written by older releases were UTC ("...Z"); rewrite them in facility time so day and month
   // reports compare like with like. Runs once per branch database.
   if (d.prepare('PRAGMA user_version').get().user_version < 2) {
@@ -258,6 +299,19 @@ function migrate(d) {
   }
 }
 
+// structured lab panels from the catalogue, added to any branch that has the test but not yet its parameters
+function seedLabParams(d) {
+  const ins = d.prepare('INSERT OR IGNORE INTO lab_params(test_id,code,name,unit,kind,ref_low,ref_high,ref_low_f,ref_high_f,crit_low,crit_high,options,normal_text,ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  for (const [code, params] of Object.entries(CAT.LAB_PARAMS || {})) {
+    const t = d.prepare('SELECT id FROM lab_tests WHERE code=?').get(code);
+    if (!t || d.prepare('SELECT 1 FROM lab_params WHERE test_id=? LIMIT 1').get(t.id)) continue;
+    params.forEach((p, i) => {
+      if (p[2] === 'choice') ins.run(t.id, p[0], p[1], '', 'choice', null, null, null, null, null, null, JSON.stringify(p[3]), p[3][0], i);
+      else if (p[2] === 'text') ins.run(t.id, p[0], p[1], '', 'text', null, null, null, null, null, null, null, p[3], i);
+      else ins.run(t.id, p[0], p[1], p[2], 'numeric', p[3], p[4], p[5] ?? null, p[6] ?? null, p[7] ?? null, p[8] ?? null, null, null, i);
+    });
+  }
+}
 const open = {};
 let db = null;           // the branch database the current request works on
 let currentBranch = null;
@@ -268,6 +322,7 @@ function openBranch(branchId) {
     d.exec('PRAGMA journal_mode = WAL;');
     d.exec(SCHEMA);
     migrate(d);
+    seedLabParams(d);
     open[branchId] = d;
   }
   return open[branchId];
@@ -343,6 +398,7 @@ function seedCatalogue() {
     run(`INSERT INTO lab_tests(code,name,dept,unit,kind,ref_low,ref_high,crit_low,crit_high,abnormal_text,price,sample,outsourced_only,tat,ref_low_f,ref_high_f)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11], t[12], t[13], t[14] ?? null, t[15] ?? null);
   }
+  seedLabParams(db);
   for (const [n, codes] of CAT.LAB_PANELS) run('INSERT INTO lab_panels(name,codes) VALUES(?,?)', n, codes.join(','));
   for (const [n, mod, p] of CAT.IMAGING) run('INSERT INTO imaging_studies(name,modality,price) VALUES(?,?,?)', n, mod, p);
   for (const s of CAT.SERVICES) run('INSERT INTO services(code,name,category,price,needs) VALUES(?,?,?,?,?)', s[0], s[1], s[2], s[3], s[4] || null);
@@ -387,6 +443,7 @@ function nextMrn() {
 }
 
 module.exports = {
+  tokenHash, MONEY_COLUMNS,
   get db() { return db; }, get currentBranch() { return currentBranch; },
   R, hashPin, verifyPin, use, openBranch, all, get, run, tx, now, addDays, dateOnly, iso, today,
   getConfig, setConfig, TYPES, ensureStructure, createBranchDb, clearSample, nextMrn, UPLOAD_DIR, dropBranch, DATA_DIR, SUPPORT_FILE,
