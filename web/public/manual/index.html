@@ -152,7 +152,7 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <h1>Run your pharmacy, clinic or hospital on MediCore</h1>
   <p class="lead">Step-by-step instructions for every screen, with pictures, for owners, front desk, nurses, clinicians, lab, pharmacy and cashiers. Start with the chapter for your job, or use the search on the left.</p>
   <div class="meta"><span>Works offline on your own network</span><span>Pharmacy · Clinic · Hospital</span><span>Updated 30 October 2026</span></div>
-  <div class="note demo"><b class="t">This is the demonstration edition</b><p>M-Pesa, KRA eTIMS, SHA claims and SMS are simulated and marked “demo” on screen. Everything else works for real. The pictures in this manual use the built-in sample data (a SPENSA-style pharmacy and a TopCare-style clinic). No real patients are shown.</p></div>
+  <div class="note demo"><b class="t">This is the demonstration edition</b><p>M-Pesa, KRA eTIMS, SHA claims and SMS are simulated and marked “demo” on screen. Everything else works for real. The pictures in this manual use the built-in sample data (a neighbourhood pharmacy with a lab and a maternity clinic). No real patients are shown.</p></div>
   <div class="rolegrid">
     <div class="rolecard"><b>Owner or administrator</b><p>Chapters 1–5, 12 and 13, then 16–22. You set up the facility, staff, prices and branches, and you go live.</p></div>
     <div class="rolecard"><b>Reception</b><p>Chapters 4–7, 11 and 15. Register patients, add them to the queue, book appointments and take payments.</p></div>
@@ -179,7 +179,7 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   </tbody></table></div>
   <h3>Words used in this manual</h3>
   <ul>
-    <li><b>Facility</b>: the client business, for example SPENSA Pharmacy. It has an owner and staff.</li>
+    <li><b>Facility</b>: the client business, for example a pharmacy and its branches. It has an owner and staff.</li>
     <li><b>Branch</b>: one location of that facility. A facility can have many branches, and each can be a pharmacy, a clinic or a hospital.</li>
     <li><b>Role</b>: what a staff member does (cashier, nurse…). The role decides which menus they see.</li>
     <li><b>Sample data</b>: practice patients, sales and stock for demos and training. You remove it before going live (Chapter 21).</li>
@@ -231,7 +231,7 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <p>The wizard appears the first time MediCore opens. It asks only what is needed to start. Everything else can be changed later in Settings.</p>
   <h3>Step 1: type of facility</h3>
   <figure class="shot wide"><div class="frame"><img src="img/setup_1_type.jpg" alt="Setup step 1: choose pharmacy, clinic or hospital" loading="lazy"><b class="pin" style="left:50%;top:50%">1</b></div>
-  <ul class="legend"><li><b class="n">1</b>Choose <b>Pharmacy</b>, <b>Clinic</b> or <b>Hospital</b>. Each comes pre-filled from a sample: a SPENSA-style pharmacy, a TopCare-style clinic or a general hospital.</li></ul></figure>
+  <ul class="legend"><li><b class="n">1</b>Choose <b>Pharmacy</b>, <b>Clinic</b> or <b>Hospital</b>. Each comes pre-filled from a sample: a neighbourhood pharmacy with a lab, a maternity clinic with beds or a general hospital.</li></ul></figure>
   <h3>Step 2: services</h3>
   <p>Tick what the facility offers: laboratory (in-house, sent out or both), imaging, procedures, maternity, admissions and number of beds, theatre, and billing style. The choices for the type you picked are already set.</p>
   <figure class="shot wide"><div class="frame"><img src="img/setup_2_services.jpg" alt="Setup step 2: services" loading="lazy"></div><figcaption>Not sure? Keep the defaults. You can change all of these in Settings → Type &amp; services without losing data.</figcaption></figure>
@@ -273,7 +273,7 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <div class="ch-head"><span class="ch-num">05</span><div><h2>The dashboard and getting around</h2><div class="who">For: everyone</div></div></div>
   <p>After signing in you land on the dashboard: what is happening today, what needs attention, and where the money is.</p>
   <figure class="shot wide"><div class="frame"><img src="img/dash_main.jpg" alt="Dashboard" loading="lazy">
-    <b class="pin" style="left:3%;top:5.5%">1</b><b class="pin" style="left:2%;top:26%">2</b><b class="pin" style="left:39.2%;top:27%">3</b><b class="pin" style="left:62%;top:17.5%">4</b><b class="pin" style="left:23%;top:40.5%">5</b><b class="pin" style="left:73.5%;top:40%">6</b><b class="pin" style="left:73.5%;top:80%">7</b></div>
+    <b class="pin" style="left:3%;top:2.2%">1</b><b class="pin" style="left:2%;top:25%">2</b><b class="pin" style="left:39.2%;top:37.2%">3</b><b class="pin" style="left:62%;top:11.6%">4</b><b class="pin" style="left:23%;top:49.3%">5</b><b class="pin" style="left:73.5%;top:49.3%">6</b><b class="pin" style="left:73.5%;top:67.6%">7</b></div>
     <ul class="legend">
       <li><b class="n">1</b>Your facility and type. With more than one branch, a branch selector appears just below.</li>
       <li><b class="n">2</b>The menu. You only see the pages your role uses.</li>
@@ -324,7 +324,7 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <div class="lvl"><div class="e"><b>Emergency</b>Treat now: airway, breathing, circulation, coma, convulsion, severe dehydration, heavy bleeding.</div><div class="p"><b>Priority</b>Seen next: very high fever, severe pain, pallor, infant under 2 months, trauma, pregnancy with danger signs.</div><div class="q"><b>Queue</b>Stable: seen in turn.</div></div>
   <h3>Triage a patient</h3>
   <figure class="shot wide"><div class="frame"><img src="img/visit_triage_empty.jpg" alt="Visit screen, triage tab" loading="lazy">
-    <b class="pin" style="left:22%;top:10.5%">1</b><b class="pin" style="left:51%;top:18.5%">2</b><b class="pin" style="left:21%;top:32%">3</b><b class="pin" style="left:21%;top:49%">4</b><b class="pin" style="left:21%;top:80%">5</b><b class="pin" style="left:72%;top:33%">6</b><b class="pin" style="left:72%;top:59%">7</b></div>
+    <b class="pin" style="left:22%;top:10.5%">1</b><b class="pin" style="left:53.8%;top:21.3%">2</b><b class="pin" style="left:21%;top:32%">3</b><b class="pin" style="left:21%;top:49%">4</b><b class="pin" style="left:21%;top:80%">5</b><b class="pin" style="left:72%;top:33%">6</b><b class="pin" style="left:72%;top:59%">7</b></div>
     <ul class="legend">
       <li><b class="n">1</b>Who the patient is, their queue number, triage level and stage.</li>
       <li><b class="n">2</b>Move the patient on: to lab, pharmacy, cashier, or refer them.</li>
@@ -605,7 +605,7 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <div class="ch-head"><span class="ch-num">14</span><div><h2>Wards, beds and maternity</h2><div class="who">For: clinics and hospitals with admissions · nurses, midwives, clinicians</div></div></div>
   <figure class="shot wide"><div class="frame"><img src="img/wards.jpg" alt="Wards and beds" loading="lazy"></div><figcaption>Each ward shows its beds: free beds are plain, occupied beds show the patient and reason. Click a free bed to admit.</figcaption></figure>
   <h3>Inside an admission</h3>
-  <figure class="shot wide"><div class="frame"><img src="img/wards_admission.jpg" alt="Admission with partograph" loading="lazy"><b class="pin" style="left:20%;top:24%">1</b><b class="pin" style="left:20%;top:60%">2</b><b class="pin" style="left:19%;top:74%">3</b><b class="pin" style="left:65%;top:93%">4</b></div>
+  <figure class="shot wide"><div class="frame"><img src="img/wards_admission.jpg" alt="Admission with partograph" loading="lazy"><b class="pin" style="left:20%;top:24%">1</b><b class="pin" style="left:20%;top:60%">2</b><b class="pin" style="left:40%;top:70%">3</b><b class="pin" style="left:65%;top:93%">4</b></div>
     <ul class="legend"><li><b class="n">1</b>Partograph (WHO) for women in labour, with alert and action lines. It warns when labour crosses the alert line.</li><li><b class="n">2</b>Plot cervical dilation, fetal heart rate, contractions and blood pressure.</li><li><b class="n">3</b>Nursing notes, timed and signed by the user.</li><li><b class="n">4</b>Open the full record, transfer to another bed, or discharge with a summary.</li></ul></figure>
   <h3>Observations, medicines and discharge</h3>
   <ol class="steps"><li><b>Observations</b>: type the temperature, pulse, breathing rate, BP and SpO₂ and click <span class="ui">Save</span>. Readings outside the normal range for the patient's age show in red.</li>
@@ -654,7 +654,7 @@ td.y{color:var(--brand);font-weight:700;text-align:center}td.n{color:var(--ink-3
   <p>A facility can add as many branches as it needs, of any type. Each branch keeps its own patients, stock and money. The <b>All branches</b> page combines what matters.</p>
   <ol class="steps"><li>Open <span class="ui">Branches</span> and click <span class="ui">Add branch</span>.</li><li>Choose the type, type the name and location, and decide whether to load sample data.</li><li>Click <span class="ui">Create branch</span>. Switch to it with the selector at the top of the menu.</li></ol>
   <figure class="shot wide"><div class="frame"><img src="img/branches_add.jpg" alt="Add branch" loading="lazy"></div></figure>
-  <figure class="shot wide"><div class="frame"><img src="img/branches_all.jpg" alt="All branches" loading="lazy"><b class="pin" style="left:17%;top:15%">1</b><b class="pin" style="left:36%;top:22%">2</b><b class="pin" style="left:22%;top:33%">3</b><b class="pin" style="left:21%;top:73%">4</b></div>
+  <figure class="shot wide"><div class="frame"><img src="img/branches_all.jpg" alt="All branches" loading="lazy"><b class="pin" style="left:17%;top:15%">1</b><b class="pin" style="left:36%;top:22%">2</b><b class="pin" style="left:20.2%;top:40.5%">3</b><b class="pin" style="left:21%;top:79%">4</b></div>
     <ul class="legend"><li><b class="n">1</b>Branch selector: everything you open after this is for that branch.</li><li><b class="n">2</b>Combined totals. Click a card to compare branches side by side.</li><li><b class="n">3</b>Collections per branch, last 7 days.</li><li><b class="n">4</b>One card per branch. <b>Open branch</b> switches to it.</li></ul></figure>
   <figure class="shot wide"><div class="frame"><img src="img/branches_breakdown.jpg" alt="Branch comparison" loading="lazy"></div></figure>
   <figure class="shot wide"><div class="frame"><img src="img/clinic_dashboard.jpg" alt="Clinic branch dashboard" loading="lazy"></div><figcaption>A clinic branch shows bed occupancy and maternity alongside the usual cards.</figcaption></figure>

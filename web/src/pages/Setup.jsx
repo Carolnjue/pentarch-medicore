@@ -11,8 +11,8 @@ const LAB = [['inhouse', 'In-house lab'], ['outsourced', 'Outsourced lab'], ['bo
 const IMG = [['inhouse', 'In-house imaging'], ['outsourced', 'Outsourced imaging'], ['none', 'No imaging']];
 
 export default function Setup({ presets, current, onDone }) {
-  const [preset, setPreset] = useState(current?.preset || 'spensa');
-  const [c, setC] = useState({ ...(presets[current?.preset || 'spensa']), ...(current || {}) });
+  const [preset, setPreset] = useState(current?.preset || 'pharmacy');
+  const [c, setC] = useState({ ...(presets[current?.preset || 'pharmacy']), ...(current || {}) });
   const [busy, setBusy] = useState(false);
   const pick = k => { setPreset(k); setC({ ...presets[k] }); };
   const set = (k, v) => setC(x => ({ ...x, [k]: v }));
@@ -37,8 +37,8 @@ export default function Setup({ presets, current, onDone }) {
         <div className="card stack">
           <h3>1. Start from a demo facility</h3>
           <div className="grid g3">
-            {[['spensa', 'SPENSA Pharmacy', 'Pharmacy with lab, outsourced tests and scans, minor procedures'],
-              ['topcare', 'TopCare Clinic', 'Maternity-focused clinic, in-house lab, 30 beds'],
+            {[['pharmacy', 'Neighbourhood pharmacy', 'Pharmacy with lab, outsourced tests and scans, minor procedures'],
+              ['clinic', 'Maternity clinic', 'Maternity-focused clinic, in-house lab, 30 beds'],
               ['hospital', 'General hospital', 'All modules switched on, 60 beds']].map(([k, n, d]) =>
               <button key={k} className={'choice' + (preset === k ? ' on' : '')} onClick={() => pick(k)}><b>{n}</b><span className="muted small">{d}</span></button>)}
           </div>

@@ -76,7 +76,7 @@ export function NewBranch({ org, types, onClose, onDone }) {
     <div className="stack">
       <TypeCards value={f.type} onPick={t => setF({ ...f, type: t })} />
       <div className="fields">
-        <Field label="Branch name *"><input value={f.name || ''} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. SPENSA Pharmacy - Rongai" /></Field>
+        <Field label="Branch name *"><input value={f.name || ''} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Afya Bora Pharmacy - Rongai" /></Field>
         <Field label="Location"><input value={f.location || ''} onChange={e => setF({ ...f, location: e.target.value })} /></Field>
         <Field label="Phone"><input value={f.phone || ''} onChange={e => setF({ ...f, phone: e.target.value })} placeholder="Same as main if blank" /></Field>
       </div>

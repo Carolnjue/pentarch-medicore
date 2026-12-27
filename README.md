@@ -22,7 +22,7 @@ By **Pentarch Systems Solutions**.
 | --- | --- | --- |
 | Pentarch super admin (sees every client) | `pentarch` | `2026` — change with the `MEDICORE_SUPER_PIN` environment variable |
 | Facility owner | chosen in the wizard | chosen in the wizard |
-| Sample staff (only when sample data is chosen) | e.g. `spensa.doctor`, `spensa.lab`, `spensa.cashier` | `1234` |
+| Sample staff (only when sample data is chosen) | e.g. `afyabora.doctor`, `afyabora.lab`, `afyabora.cashier` | `1234` |
 
 ## What's inside
 

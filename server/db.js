@@ -366,11 +366,11 @@ function setConfig(cfg) {
 // ---------- facility types and their sample setups ----------
 const TYPES = {
   pharmacy: {
-    label: 'Pharmacy', sample: 'SPENSA-style pharmacy',
+    label: 'Pharmacy', sample: 'neighbourhood pharmacy with a lab',
     defaults: { type: 'pharmacy', lab: 'both', imaging: 'outsourced', procedures: true, consultation: true, maternity: false, admissions: false, theatre: false, billing_mode: 'auto', auto_checkout: true, color: '#0f766e', tagline: 'Your trusted neighbourhood pharmacy and lab', partners: ['Lancet Kenya', 'Pathologists Lancet - Westlands', 'Metropolis Star Lab', 'Plaza Imaging Centre'] },
   },
   clinic: {
-    label: 'Clinic', sample: 'TopCare-style clinic',
+    label: 'Clinic', sample: 'maternity clinic with beds',
     defaults: { type: 'clinic', lab: 'inhouse', imaging: 'outsourced', procedures: true, consultation: true, maternity: true, admissions: true, beds: 30, theatre: false, billing_mode: 'auto', auto_checkout: false, color: '#0e7490', tagline: 'Caring for mothers, babies and families', partners: ['Lancet Kenya', 'Plaza Imaging Centre', 'Kenyatta National Hospital'] },
   },
   hospital: {
